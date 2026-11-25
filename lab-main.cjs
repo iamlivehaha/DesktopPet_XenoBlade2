@@ -28,7 +28,7 @@ let settings={autoIdle:true,roam:false,petScale:1};try{if(!testing&&!startupChec
 settings.petScale=normalizeScale(settings.petScale);
 function saveSettings(){if(testing||startupCheck)return;fs.mkdirSync(path.dirname(settingsPath),{recursive:true});fs.writeFileSync(settingsPath,JSON.stringify(settings,null,2));}
 function savePosition(w){if(w&&!w.isDestroyed()&&w.isMotionFloating){const b=w.getBounds();settings.position={x:b.x,y:b.y};saveSettings();}}
-let win,petWindow,tray,panel,voicePanel,gamePanel,route,routeId=0,runTimer=null;const dragTimers=new Map(),errors=[];
+let win,petWindow,tray,panel,voicePanel,gamePanel,bubbleWindow=null,bubbleTimer=null,route,routeId=0,runTimer=null;const dragTimers=new Map(),errors=[];
 const voiceHistory=[];
 function broadcastVoice(event){for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed())w.webContents.send('voice:command',event);}
 // 智能体：每 30 秒按人格衰减属性，并判断是否发出索求。
@@ -114,6 +114,31 @@ async function openFloating(){
  petWindow.isMotionFloating=true;guard(petWindow);await petWindow.loadFile(path.join(__dirname,'motion-preview.html'));
  await waitReady(petWindow);if(!startupCheck)petWindow.showInactive();return true;
 }
+const BUBBLE_HTML=`<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}
+#bubble{position:absolute;left:6px;right:6px;top:4px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,.96);color:#334;box-shadow:0 6px 20px rgba(0,0,0,.18);font:12px/1.5 "Microsoft YaHei UI",sans-serif;text-align:center;word-break:break-word}
+#bubble:after{content:'';position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);border:7px solid transparent;border-top-color:rgba(255,255,255,.96)}
+</style></head><body><div id="bubble" hidden></div><script>
+window.addEventListener('bubble:show',e=>{const b=document.getElementById('bubble');b.textContent=e.detail?.text||'';b.hidden=false;});
+<\/script></body></html>`;
+async function showBubbleWindow(text,ms=4200){
+ if(testing||startupCheck||!text)return;
+ if(!bubbleWindow||bubbleWindow.isDestroyed()){
+  bubbleWindow=new BrowserWindow({width:320,height:84,frame:false,transparent:true,backgroundColor:'#00000000',alwaysOnTop:true,skipTaskbar:true,focusable:false,resizable:false,hasShadow:false,show:false,webPreferences:prefs()});
+  bubbleWindow.isBubbleWindow=true;
+  await bubbleWindow.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(BUBBLE_HTML));
+ }
+ const host=petWindow&&!petWindow.isDestroyed()?petWindow:win;
+ const bounds=host&&!host.isDestroyed()?host.getBounds():screen.getPrimaryDisplay().workArea;
+ const area=screen.getDisplayMatching(bounds).workArea;
+ const x=Math.max(area.x,Math.min(bounds.x+Math.round((bounds.width-320)/2),area.x+area.width-320));
+ const y=Math.max(area.y+4,bounds.y-92);
+ bubbleWindow.setBounds({x,y,width:320,height:84});
+ bubbleWindow.webContents.send('bubble:show',{text:String(text),ms});
+ bubbleWindow.showInactive();
+ clearTimeout(bubbleTimer);
+ bubbleTimer=setTimeout(()=>{if(bubbleWindow&&!bubbleWindow.isDestroyed())bubbleWindow.hide();},Math.max(1200,Number(ms)||4200));
+}
 async function openSettings(from){
  if(from.isDestroyed()||panel===from)return;
  if(panel&&!panel.isDestroyed()){if(panel.isVisible())panel.focus();return;}
@@ -160,10 +185,21 @@ function notifyGameChanged(){
 function announceReward(result){
  if(!result)return;
  const rarity=result.item?game.RARITIES[result.item.rarity]?.name||'':'';
- const say=`副本「${result.name}」完成：+${result.exp} EXP、+${result.gold} 金${result.item?`，获得${rarity}装备 ${result.item.name}`:''}`;
+ const say=`副本「${result.name}」完成：+${result.exp} EXP、+${result.gold} 金${result.item?result.dropPending?`，发现${rarity}掉落宝箱，点击拾取`:`，获得${rarity}装备 ${result.item.name}`:''}`;
  broadcastVoice({type:'game:reward',say,exp:result.exp,gold:result.gold,item:result.item,levels:result.levels,level:result.level});
  if(result.levels>0)broadcastVoice({type:'game:level-up',say:`升级啦！现在是 Lv.${result.level}。`});
  notifyGameChanged();updateTrayMenu();
+}
+function applyRunUpkeep(result){
+ if(!result)return null;
+ const cost=game.publicGame().runCost;
+ petState.applyEffect({mood:-cost.mood,energy:-cost.energy,hp:-cost.hp});
+ const auto=game.consumeAutoItems(petState.publicState());
+ if(Object.keys(auto.effects||{}).length)petState.applyEffect(auto.effects);
+ const stats=petState.publicState();
+ broadcastVoice({type:'pet:state-changed',stats});
+ broadcastVoice({type:'game:run-cost',say:`副本消耗：心情 -${cost.mood}、精力 -${cost.energy}、血量 -${cost.hp}${auto.used.length?`，自动使用 ${auto.used.join('、')}`:''}`,autoUsed:auto.used});
+ return auto;
 }
 function scheduleRun(){
  if(runTimer){clearTimeout(runTimer);runTimer=null;}
@@ -171,7 +207,17 @@ function scheduleRun(){
  const delay=Math.max(0,active.endsAt-Date.now());
  runTimer=setTimeout(()=>{
   runTimer=null;
-  try{announceReward(game.completeRun());}catch(error){errors.push(String(error));}
+  try{
+   const result=game.completeRun();
+   if(result){applyRunUpkeep(result);announceReward(result);}
+  }catch(error){errors.push(String(error));}
+  const cycle=game.load().cycle;
+  if(cycle?.enabled&&cycle.id){
+   try{game.startRun(cycle.id);scheduleRun();notifyGameChanged();updateTrayMenu();}catch(error){
+    try{game.setCycle(false);}catch{}
+    broadcastVoice({type:'game:reward',say:`循环挑战已停止：${error.message}`});
+   }
+  }
  },delay);
 }
 async function createGamePanel(){
@@ -246,6 +292,7 @@ ipcMain.on('pet:agent-request',(_e,req)=>{broadcastVoice({type:'agent-request',.
 ipcMain.on('motion:renderer-error',(_e,msg)=>errors.push(String(msg)));
 ipcMain.handle('motion:open-floating',()=>openFloating());
 ipcMain.handle('motion:open-game',()=>createGamePanel().then(w=>Boolean(w)));
+ipcMain.handle('motion:bubble',(_event,text,ms)=>showBubbleWindow(text,ms));
 ipcMain.on('motion:save-autonomy',(event,value)=>{
  if(event.sender===win?.webContents||event.sender===petWindow?.webContents)
   try{setPreference('autoIdle',Boolean(value));}catch(error){errors.push(String(error));}
@@ -368,11 +415,19 @@ ipcMain.on('voice:panel-close',()=>{if(voicePanel&&!voicePanel.isDestroyed())voi
 const fromGame=event=>gamePanel&&!gamePanel.isDestroyed()&&event.sender===gamePanel.webContents;
 const qaOnly=event=>testing&&event.sender===gamePanel?.webContents;
 ipcMain.handle('game:read',()=>game.publicGame());
-ipcMain.handle('game:battle-frames',()=>({
- persona:voice.load().persona,
- run:manifest.actions.run.loop.frames.map(f=>({asset:f.asset,ms:f.ms})),
- slash:[...manifest.actions.idleSword.start.frames,...manifest.actions.idleSword.loop.frames,...manifest.actions.idleSword.end.frames].map(f=>({asset:f.asset,ms:f.ms})),
-}));
+ipcMain.handle('game:battle-frames',()=>{
+ const cfg=voice.load(),persona=cfg.persona==='pyra'?'pyra':'mythra',outfit=cfg.outfit==='new'?'new':'default';
+ const withOutfit=(frames,key,limit=Infinity)=>{
+  const list=frames.slice(0,limit);
+  if(outfit!=='new')return list.map(f=>({asset:f.asset,ms:f.ms}));
+  const alt=manifest.outfits?.new?.frames?.[key]||[];
+  if(!alt.length)return list.map(f=>({asset:f.asset,ms:f.ms}));
+  return alt.slice(0,list.length).map((asset,i)=>({asset,ms:list[i].ms}));
+ };
+ const baseSlash=[...manifest.actions.idleSword.start.frames,...manifest.actions.idleSword.loop.frames,...manifest.actions.idleSword.end.frames]
+   .filter(f=>/idle-sword-[0-8]\.png$/.test(f.asset));
+ return {persona,outfit,run:withOutfit(manifest.actions.run.loop.frames,'run'),slash:withOutfit(baseSlash,'idleSword')};
+});
 ipcMain.handle('game:boss-defeated',event=>{
  if(!fromGame(event))throw new Error('Game panel required');
  return game.markBossDefeated();
@@ -381,13 +436,54 @@ ipcMain.handle('game:start-run',(event,id)=>{
  if(!fromGame(event))throw new Error('Game panel required');
  const next=game.startRun(id);scheduleRun();notifyGameChanged();updateTrayMenu();return next;
 });
+ipcMain.handle('game:set-cycle',(event,enabled,id)=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const next=game.setCycle(enabled,id);notifyGameChanged();return next;
+});
 ipcMain.handle('game:buy',(event,uid)=>{
  if(!fromGame(event))throw new Error('Game panel required');
  const result=game.buyItem(uid);notifyGameChanged();updateTrayMenu();return result;
 });
-ipcMain.handle('game:sell',(event,uid)=>{
+ipcMain.handle('game:sell',(event,uid,amount)=>{
  if(!fromGame(event))throw new Error('Game panel required');
- const result=game.sellItem(uid);notifyGameChanged();updateTrayMenu();return result;
+ const result=game.sellItem(uid,amount??null);notifyGameChanged();updateTrayMenu();return result;
+});
+ipcMain.handle('game:expand-bag',event=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const next=game.expandBag();notifyGameChanged();updateTrayMenu();return next;
+});
+ipcMain.handle('game:auto-use',(event,enabled,thresholds)=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const next=game.setAutoUse(enabled,thresholds);notifyGameChanged();return next;
+});
+ipcMain.handle('game:buy-stack',(event,templateUid,amount)=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const result=game.buyItem(templateUid,amount);notifyGameChanged();updateTrayMenu();return result;
+});
+ipcMain.handle('game:fuse',(event,uidA,uidB)=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const result=game.fuseItems(uidA,uidB);notifyGameChanged();updateTrayMenu();return result;
+});
+ipcMain.handle('game:use',(event,uid)=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const held=game.load().inventory.find(i=>i.uid===uid);
+ if(!held)throw new Error('物品不存在');
+ if(!held.effect)throw new Error('该物品不可使用');
+ const snapshot={...held};
+ const stats=petState.applyEffect(held.effect);
+ const consumed=game.consumeItem(uid,1);
+ const say=`使用了${snapshot.name}：饱食度 ${stats.satiety}、心情 ${stats.mood}、精力 ${stats.energy}、血量 ${stats.hp}（剩余 ${consumed.remaining} 个）`;
+ broadcastVoice({type:'pet:state-changed',stats});
+ broadcastVoice({type:'game:item-used',say});
+ notifyGameChanged();updateTrayMenu();return {item:{...snapshot,count:consumed.remaining},remaining:consumed.remaining,stats,game:consumed.game};
+});
+ipcMain.handle('game:collect-drop',event=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const result=game.collectDrop();notifyGameChanged();updateTrayMenu();return result;
+});
+ipcMain.handle('game:qa-drop',(event,rarity)=>{
+ if(!qaOnly(event))throw new Error('QA only');
+ const next=game.qaGrantDrop(rarity);notifyGameChanged();return next;
 });
 ipcMain.handle('game:equip',(event,uid)=>{
  if(!fromGame(event))throw new Error('Game panel required');
@@ -399,7 +495,7 @@ ipcMain.handle('game:unequip',(event,slot)=>{
 });
 ipcMain.handle('game:force-complete',event=>{
  if(!testing||!fromGame(event))throw new Error('QA only');
- const result=game.completeRun(true);if(result)announceReward(result);notifyGameChanged();updateTrayMenu();return result;
+ const result=game.completeRun(true);if(result){applyRunUpkeep(result);announceReward(result);}notifyGameChanged();updateTrayMenu();return result;
 });
 ipcMain.handle('game:qa-grant-exp',(event,n)=>{
  if(!qaOnly(event))throw new Error('QA only');
@@ -538,7 +634,9 @@ app.whenReady().then(async()=>{
   await clickPanel(settingsWindow,'close');const closedByButton=settingsWindow.isDestroyed();
   const reopenedWindow=await openFromRightClick(),reopened=await panelState(reopenedWindow);
   await clickPanel(reopenedWindow,'outfit-new');const switchedOutfit=await panelState(reopenedWindow);
+  const outfitBattleFrames=await petWindow.webContents.executeJavaScript('window.motionHost.getBattleFrames()');
   await clickPanel(reopenedWindow,'outfit-default');const restoredOutfit=await panelState(reopenedWindow);
+  const defaultBattleFrames=await petWindow.webContents.executeJavaScript('window.motionHost.getBattleFrames()');
   reopenedWindow.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});await sleep(150);
   const closedByEscape=reopenedWindow.isDestroyed();
   // 人物比例：滑块修改浮动窗尺寸与渲染画布，且能恢复原值。
@@ -559,7 +657,12 @@ app.whenReady().then(async()=>{
     &&boundsAt150.width===330&&boundsAt150.height===330
     &&Math.abs(renderAt150.scale-1.5)<0.001&&renderAt150.canvas[0]>0
     &&boundsRestored.width===boundsAtStart.width&&boundsRestored.height===boundsAtStart.height};
-  result.settingsPanel={initial,switched,switchedIdle,reopened,switchedOutfit,restoredOutfit,closedByButton,closedByEscape,routeBlocked,panelDraggable,beforeDrag,afterDrag,
+  const outfitBattlePassed=outfitBattleFrames?.outfit==='new'
+   &&(outfitBattleFrames.run?.[0]?.asset||'').includes('outfit-new/')
+   &&(outfitBattleFrames.slash?.[0]?.asset||'').includes('outfit-new/')
+   &&defaultBattleFrames?.outfit==='default'
+   &&!(defaultBattleFrames.run?.[0]?.asset||'').includes('outfit-new/');
+  result.settingsPanel={initial,switched,switchedIdle,reopened,switchedOutfit,restoredOutfit,outfitBattleFrames,defaultBattleFrames,outfitBattlePassed,closedByButton,closedByEscape,routeBlocked,panelDraggable,beforeDrag,afterDrag,
    passed:initial.buttons.autoIdle.value==='开启'&&initial.buttons.roam.value==='关闭'&&initial.fits&&panelDraggable
     &&initial.appearance.includes('类动作')&&/^assets\/(outfit-new\/)?(mythra|pyra)\//.test(initial.portrait)
     &&Boolean(initial.persona)&&initial.outfit==='default'
@@ -568,7 +671,7 @@ app.whenReady().then(async()=>{
     &&reopened.buttons.roam.value==='开启'&&reopened.buttons.autoIdle.value==='关闭'
     &&switchedOutfit.outfit==='new'&&switchedOutfit.appearance.includes('新装')&&switchedOutfit.portrait.includes('outfit-new')
     &&restoredOutfit.outfit==='default'&&restoredOutfit.appearance.includes('原初')&&!restoredOutfit.portrait.includes('outfit-new')
-    &&closedByButton&&closedByEscape&&routeBlocked};
+    &&outfitBattlePassed&&closedByButton&&closedByEscape&&routeBlocked};
   await win.webContents.executeJavaScript('window.motionQA.setOutfitForQA("default")');
   const defaultList=await win.webContents.executeJavaScript('window.motionQA.listInfo()');
   const switchedList=await win.webContents.executeJavaScript('window.motionQA.setOutfitForQA("new")');
@@ -625,7 +728,9 @@ app.whenReady().then(async()=>{
    feedback:document.getElementById('game-feedback').textContent,
    thumbs:document.querySelectorAll('.item-thumb img').length,
    brokenThumbs:[...document.querySelectorAll('.item-thumb img')].filter(i=>!i.complete||i.naturalWidth===0).length,
-   status:['satiety','mood','energy'].map(k=>document.getElementById('status-'+k+'-val').textContent)}))()`);
+   status:['satiety','mood','energy','hp'].map(k=>document.getElementById('status-'+k+'-val').textContent),
+   charPanel:Boolean(document.querySelector('.char-panel')),
+   statRows:[...document.querySelectorAll('.char-panel .stat-row')].map(r=>r.textContent.trim())}))()`);
   const clickGameSelector=async selector=>{
    const rect=await gameWindow.webContents.executeJavaScript(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw new Error('missing '+${JSON.stringify(selector)});return e.getBoundingClientRect().toJSON();})()`);
    const x=Math.round(rect.x+rect.width*.5),y=Math.round(rect.y+rect.height*.5);
@@ -642,31 +747,225 @@ app.whenReady().then(async()=>{
   gameWindow.webContents.sendInputEvent({type:'mouseUp',x:gx-24,y:gy-16,button:'left',clickCount:1});await sleep(90);
   const gameAfter=gameWindow.getBounds();
   const gameDraggable=Math.hypot(gameAfter.x-gameBefore.x,gameAfter.y-gameBefore.y)>8;
-  await clickGameSelector('button[data-action="start"][data-id="forest"]');
+  const dungeonNav=await gameWindow.webContents.executeJavaScript(`(()=>{
+   const clickTab=i=>document.querySelectorAll('.tier-tab')[i]?.click();
+   const tabs=document.querySelectorAll('.tier-tab').length;
+   const before=document.querySelectorAll('.dungeon-grid .card').length;
+   clickTab(1);
+   const switched=Boolean(document.querySelector('button[data-action="start"][data-id="dungeon-5"]'));
+   const pageIds=[...document.querySelectorAll('.dungeon-grid .card')].map(c=>c.dataset.id);
+   const activeTab=document.querySelector('.tier-tab.active')?.textContent||'';
+   clickTab(0);
+   const restored=Boolean(document.querySelector('button[data-action="start"][data-id="dungeon-1"]'));
+   document.querySelector('[data-action="dungeon-collapse"]')?.click();
+   const collapsed=document.querySelectorAll('.dungeon-grid .card').length===0;
+   document.querySelector('[data-action="dungeon-collapse"]')?.click();
+   const expanded=document.querySelectorAll('.dungeon-grid .card').length===before;
+   return {tabs,before,switched,restored,collapsed,expanded,pageIds,activeTab};})()`).catch(e=>({error:String(e)}));
+  const dungeonNavPassed=dungeonNav.tabs===5&&dungeonNav.before===4&&dungeonNav.switched
+   &&dungeonNav.restored&&dungeonNav.collapsed&&dungeonNav.expanded;
+  await clickGameSelector('button[data-action="start"][data-id="dungeon-1"]');
   const startedGame=await readGame();
   await sleep(2200);
   const battleView=await gameWindow.webContents.executeJavaScript(`(()=>({visible:!document.getElementById('battle-stage').hidden,
    actor:document.getElementById('battle-actor-img').getAttribute('src'),
    enemyVisible:!document.getElementById('battle-enemy').hidden,enemyName:document.getElementById('enemy-name').textContent,
+   enemyIcon:document.getElementById('enemy-img').getAttribute('src'),
+   slashing:document.getElementById('battle-actor').classList.contains('slashing')||document.getElementById('battle-stage').classList.contains('slashing'),
+   slashArc:Boolean(document.getElementById('slash-arc')),
    hpWidth:document.getElementById('enemy-hp-bar').style.width,hud:document.getElementById('battle-hud-text').textContent,
    progress:document.getElementById('battle-progress').style.width}))()`);
+  const slashSeen=await gameWindow.webContents.executeJavaScript(`new Promise(resolve=>{
+   let seen=false,ticks=0;const timer=setInterval(()=>{
+    if(document.getElementById('battle-actor').classList.contains('slashing'))seen=true;
+    if(++ticks>30){clearInterval(timer);resolve(seen);}
+   },100);})`).catch(()=>false);
+  const ultimateCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   window.__gamePanelQA?.fillUltimate();
+   await new Promise(r=>setTimeout(r,60));
+   const ready=!document.getElementById('ult-btn').disabled;
+   for(let i=0;i<30&&!document.getElementById('battle-actor').classList.contains('slashing');i++)await new Promise(r=>setTimeout(r,60));
+   const beforeHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||100;
+   document.getElementById('ult-btn').click();
+   await new Promise(r=>setTimeout(r,90));
+   const allyVisible=!document.getElementById('battle-ally').hidden;
+   const dualSlash=document.getElementById('battle-actor').classList.contains('slashing')&&document.getElementById('battle-ally').classList.contains('slashing');
+   const ultimateStage=document.getElementById('battle-stage').classList.contains('ultimate');
+   const allySrc=document.getElementById('battle-ally-img').getAttribute('src')||'';
+   await new Promise(r=>setTimeout(r,850));
+   const afterHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||0;
+   return {ready,allyVisible,dualSlash,ultimateStage,allySrc,beforeHp,afterHp,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}));
+  const ultimatePassed=ultimateCheck.ready&&ultimateCheck.allyVisible&&ultimateCheck.dualSlash
+   &&ultimateCheck.ultimateStage&&/idle-sword-/.test(ultimateCheck.allySrc||'')
+   &&ultimateCheck.afterHp<ultimateCheck.beforeHp;
   const battleData=startedGame.activeRun?.battle;
+  const monsterIcons=await gameWindow.webContents.executeJavaScript(`[...new Set(${JSON.stringify((battleData?.enemies||[]).map(e=>e.icon))})]`);
+  const monsterIconsOk=monsterIcons.length>0;
   const battleValid=battleView.visible&&battleView.enemyVisible&&battleView.enemyName.length>0
-   &&/new-run-|idle-sword-/.test(battleView.actor||'')
+   &&/monster-icons\//.test(battleView.enemyIcon||'')
+   &&/new-run-|idle-sword-/.test(battleView.actor||'')&&battleView.slashArc
+   &&battleData.enemies.length>0
    &&battleData?.enemies?.length===3&&battleData.enemies[0].maxHp>startedGame.atk
-   &&parseFloat(battleView.hpWidth)<100&&battleView.hud.includes('/3');
-  await gameWindow.webContents.executeJavaScript('window.gameHost.reportBossDefeated()');
-  await gameWindow.webContents.executeJavaScript('window.gameHost.forceComplete()');await sleep(180);
+   &&parseFloat(battleView.hpWidth)<100&&battleView.hud.includes('/3')
+   &&initialGame.maxLevel===200&&initialGame.dungeons.length===20
+   &&initialGame.dungeons[19].minLevel===191&&initialGame.dungeons[19].maxLevel===200;
+  const cycleButtonExists=await gameWindow.webContents.executeJavaScript(`Boolean(document.querySelector('button[data-action="cycle"][data-id="dungeon-1"]'))`);
+  const cycleState=await gameWindow.webContents.executeJavaScript('window.gameHost.setCycle(true,"dungeon-1")');
+  await gameWindow.webContents.executeJavaScript('window.gameHost.setCycle(false)');
+  const runCostCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   const before=await window.gameHost.getPetState();
+   const cost=(await window.gameHost.read()).runCost;
+   await window.gameHost.setAutoUse(true,{mood:0,energy:0,hp:0});
+   await window.gameHost.reportBossDefeated();
+   await window.gameHost.forceComplete();
+   const after=await window.gameHost.getPetState();
+   await window.gameHost.setAutoUse(false);
+   return {before,after,cost};})()`).catch(e=>({error:String(e)}));
+  await sleep(180);
   const battleClosed=await gameWindow.webContents.executeJavaScript(`document.getElementById('battle-stage').hidden`);
   const completedGame=await readGame(),completedDom=await gameDom();
+  const dropCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   const before=(await window.gameHost.read()).inventory.length;
+   await window.gameHost.qaDrop('epic');
+   await new Promise(r=>setTimeout(r,80));
+   const chest=document.getElementById('drop-chest');
+   const shown=!chest.hidden&&Boolean(chest.querySelector('[data-action="collect-drop"]'));
+   const pending=(await window.gameHost.read()).pendingDrop;
+   chest.querySelector('[data-action="collect-drop"]')?.click();
+   await new Promise(r=>setTimeout(r,160));
+   const after=await window.gameHost.read();
+   return {shown,pendingRarity:pending?.rarity,before,after:after.inventory.length,cleared:!after.pendingDrop};})()`).catch(e=>({error:String(e)}));
+  const dropPassed=dropCheck.shown&&dropCheck.pendingRarity==='epic'&&dropCheck.after===dropCheck.before+1&&dropCheck.cleared;
+  const autoUseCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   const before=await window.gameHost.getPetState(),cost=(await window.gameHost.read()).runCost;
+   for(const it of (await window.gameHost.read()).inventory.filter(i=>i.templateUid==='potion-tiny'))await window.gameHost.sell(it.uid);
+   const bought=await window.gameHost.buyStack('potion-tiny',3);
+   await window.gameHost.setAutoUse(true,{mood:0,energy:before.energy+1,satiety:0,hp:0});
+   await window.gameHost.startRun('dungeon-1');
+   await window.gameHost.reportBossDefeated();
+   await window.gameHost.forceComplete();
+   await new Promise(r=>setTimeout(r,100));
+   await window.gameHost.setAutoUse(false);
+   const after=await window.gameHost.getPetState(),g=await window.gameHost.read();
+   const stack=g.inventory.find(i=>i.uid===bought.item.uid);
+   return {before,after,cost,potionBefore:bought.item.count,potionAfter:stack?.count??0,
+    statusEnergy:Number(document.getElementById('status-energy-val').textContent),
+    expected:{energy:Math.min(100,before.energy-cost.energy+18),mood:Math.min(100,before.mood-cost.mood+2),
+     hp:Math.min(100,before.hp-cost.hp+12),satiety:before.satiety}};})()`).catch(e=>({error:String(e)}));
+  const autoUsePassed=autoUseCheck.before&&autoUseCheck.potionAfter===autoUseCheck.potionBefore-1
+   &&autoUseCheck.after.energy===autoUseCheck.expected.energy&&autoUseCheck.after.mood===autoUseCheck.expected.mood
+   &&autoUseCheck.after.hp===autoUseCheck.expected.hp&&autoUseCheck.after.satiety===autoUseCheck.expected.satiety
+   &&autoUseCheck.statusEnergy===autoUseCheck.after.energy;
   await clickGameSelector('button[data-tab="shop"]');
-  await clickGameSelector('button[data-action="buy"][data-uid="shop-weapon-0"]');
+  const buyResult=await gameWindow.webContents.executeJavaScript('window.gameHost.buy("shop-weapon-0-g0")').catch(e=>({error:String(e)}));
+  await sleep(150);
   const boughtGame=await readGame(),powerBefore=boughtGame.power;
   await clickGameSelector('button[data-tab="inventory"]');
-  await clickGameSelector('button[data-action="equip"]');
+  await gameWindow.webContents.executeJavaScript(`window.gameHost.equip(${JSON.stringify(buyResult.item.uid)})`);await sleep(120);
   const equippedGame=await readGame(),equippedDom=await gameDom();
-  await clickGameSelector('button[data-action="sell"]');
+  const charPanelCheck=await gameWindow.webContents.executeJavaScript(`(()=>{const p=document.querySelector('.char-panel');
+   return {exists:Boolean(p),rows:[...(p?.querySelectorAll('.stat-row')||[])].map(r=>r.textContent.trim())};})()`);
+  await gameWindow.webContents.executeJavaScript(`window.gameHost.sell(${JSON.stringify(buyResult.item.uid)})`);await sleep(120);
   const soldGame=await readGame();
+  const statCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   await window.gameHost.grantGold(2000);
+   const before=(await window.gameHost.read()).stats;
+   const ids=['shop-weapon-0-g0','shop-armor-0-g0','shop-accessory-0-g0'],bought=[];
+   for(const uid of ids)bought.push(await window.gameHost.buy(uid));
+   const steps=[];
+   for(const b of bought){await window.gameHost.equip(b.item.uid);steps.push((await window.gameHost.read()).stats);}
+   for(const slot of ['weapon','armor','accessory'])await window.gameHost.unequip(slot);
+   const cleared=(await window.gameHost.read()).stats;
+   for(const b of bought)await window.gameHost.sell(b.item.uid);
+   const g=await window.gameHost.read();
+   return {before,steps,cleared,final:g.stats,equipment:g.equipment};})()`).catch(e=>({error:String(e)}));
+  const statPassed=statCheck.before&&statCheck.steps?.length===3
+   &&statCheck.steps[0].atk>statCheck.before.atk&&statCheck.steps[0].power>statCheck.before.power
+   &&statCheck.steps[1].def>statCheck.steps[0].def&&statCheck.steps[1].power>statCheck.steps[0].power
+   &&statCheck.steps[2].luck>statCheck.steps[1].luck&&statCheck.steps[2].power>statCheck.steps[1].power
+   &&statCheck.cleared.atk===statCheck.before.atk&&statCheck.cleared.def===statCheck.before.def
+   &&statCheck.cleared.luck===statCheck.before.luck&&statCheck.cleared.power===statCheck.before.power
+   &&!Object.values(statCheck.equipment||{}).some(Boolean);
+  const shopCounts=await gameWindow.webContents.executeJavaScript(`(()=>{const s=window.gameHost.read();return s.then(g=>({total:g.shop.length,
+   equipment:g.shop.filter(i=>i.kind==='equipment').length,consumables:g.shop.filter(i=>i.kind!=='equipment').length,
+   tiers:[...new Set(g.shop.filter(i=>i.kind==='equipment').map(i=>i.tier))].length,
+   rareAbove:g.shop.filter(i=>['rare','epic','legendary'].includes(i.rarity)).length,
+   maxRarity:g.shopMaxRarity}))})()`);
+  const useResult=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   const a=await window.gameHost.buyStack('potion-tiny',3);
+   const before=await window.gameHost.getPetState();
+   const goldBefore=(await window.gameHost.read()).gold;
+   const used=await window.gameHost.use(a.item.uid);
+   const g=await window.gameHost.read();
+   return {name:a.item.name,before,after:used.stats,initialCount:a.item.count,
+    remainingCount:g.inventory.find(i=>i.uid===a.item.uid)?.count??0,
+    remaining:used.remaining,goldBefore,goldAfter:g.gold};})()`).catch(e=>({error:String(e)}));
+  const consumablePassed=shopCounts.total===126&&shopCounts.equipment===120&&shopCounts.consumables===6
+   &&shopCounts.tiers===20&&shopCounts.rareAbove===0&&shopCounts.maxRarity==='uncommon'
+   &&useResult.after.energy>=useResult.before.energy
+   &&useResult.initialCount>=3&&useResult.remainingCount===useResult.initialCount-1
+   &&useResult.remaining===useResult.initialCount-1&&useResult.goldAfter===useResult.goldBefore;
+  const stackResult=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   await window.gameHost.grantGold(50000);
+   const bought=await window.gameHost.buyStack('potion-tiny',999);
+   const g=await window.gameHost.read();
+   const item=g.inventory.find(i=>i.uid===bought.item.uid);
+   return {count:item?.count,maxStack:g.maxStack,bagSlots:g.inventory.length};})()`).catch(e=>({error:String(e)}));
+  const stackPassed=stackResult.count===999&&stackResult.maxStack===999;
+  const bagResult=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   const before=(await window.gameHost.read()).bag;
+   await window.gameHost.grantGold(100000);
+   const after=(await window.gameHost.expandBag()).bag;
+   return {before,after,cells:document.querySelectorAll('.bag-cell').length,
+    pages:document.querySelectorAll('.page-btn').length};})()`).catch(e=>({error:String(e)}));
+  const bagPassed=bagResult.before&&bagResult.before.pages===3&&bagResult.before.capacity===90
+   &&bagResult.after.pages===4&&bagResult.after.capacity===120
+   &&bagResult.cells===30&&bagResult.pages===4;
+  const modalCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   const cell=[...document.querySelectorAll('.bag-cell[data-action="bag-select"]')][0];
+   if(!cell)return {opened:false};
+   cell.click();await new Promise(r=>setTimeout(r,60));
+   const modal=document.getElementById('item-modal');
+   const info={opened:!modal.hidden,hasName:Boolean(modal.querySelector('.item-modal-name')),
+    hasAction:Boolean(modal.querySelector('[data-action="use"],[data-action="equip"]')),
+    hasSellOne:Boolean(modal.querySelector('[data-action="sell-one"]')),
+    hasClose:Boolean(modal.querySelector('[data-action="modal-close"]'))};
+   modal.querySelector('[data-action="modal-close"]')?.click();
+   return info;})()`).catch(e=>({error:String(e)}));
+  const modalPassed=modalCheck.opened&&modalCheck.hasName&&modalCheck.hasAction&&modalCheck.hasSellOne&&modalCheck.hasClose;
+  const fuseResult=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   await window.gameHost.grantGold(1000);
+   const a=await window.gameHost.buy('shop-weapon-0-g0');const b=await window.gameHost.buy('shop-weapon-0-g0');
+   const before=await window.gameHost.read();
+   document.querySelector('button[data-tab="inventory"]')?.click();
+   document.querySelector('button[data-action="fuse-open"]')?.click();
+   await new Promise(r=>setTimeout(r,80));
+   const modal=document.getElementById('fuse-modal');
+   const opened=!modal.hidden&&Boolean(modal.querySelector('[data-action="fuse-auto"]'))&&modal.querySelectorAll('.fuse-group').length>0;
+   modal.querySelector('[data-action="fuse-auto"]')?.click();
+   await new Promise(r=>setTimeout(r,80));
+   const picked=[...modal.querySelectorAll('.fuse-option.selected')].map(e=>e.dataset.uid);
+   const canStart=!modal.querySelector('[data-action="fuse-start"]')?.disabled;
+   modal.querySelector('[data-action="fuse-start"]')?.click();
+   await new Promise(r=>setTimeout(r,250));
+   const resultModal=document.getElementById('fuse-result-modal');
+   const resultOpen=!resultModal.hidden&&Boolean(resultModal.querySelector('.fuse-result-name'));
+   const resultText=resultModal.querySelector('.fuse-result-badge')?.textContent||'';
+   const resultName=resultModal.querySelector('.fuse-result-name')?.textContent||'';
+   resultModal.querySelector('[data-action="fuse-result-close"]')?.click();
+   await new Promise(r=>setTimeout(r,40));
+   const stillOpen=!document.getElementById('fuse-modal').hidden;
+   const after=await window.gameHost.read();
+   const fresh=after.inventory.find(i=>!before.inventory.some(x=>x.uid===i.uid));
+   return {opened,picked,canStart,resultOpen,resultText,resultName,stillOpen,
+    materials:[a.item.uid,b.item.uid],beforeBag:before.inventory.length,afterBag:after.inventory.length,
+    rarity:fresh?.rarity,fee:before.gold-after.gold,goldBefore:before.gold,goldAfter:after.gold};})()`).catch(e=>({error:String(e)}));
+  const fusePassed=fuseResult.opened&&fuseResult.picked?.length===2&&fuseResult.canStart
+   &&fuseResult.resultOpen&&fuseResult.resultText.length>0&&fuseResult.resultName.length>0&&fuseResult.stillOpen
+   &&fuseResult.afterBag===fuseResult.beforeBag-1
+   &&['common','uncommon'].includes(fuseResult.rarity)&&fuseResult.fee>0
+   &&fuseResult.goldAfter===fuseResult.goldBefore-fuseResult.fee;
+  const resumeStart=await gameWindow.webContents.executeJavaScript(`(async()=>{const g=await window.gameHost.startRun('dungeon-1');return {id:g.activeRun?.id};})()`).catch(e=>({error:String(e)}));
   await gameWindow.webContents.executeJavaScript('window.gameHost.grantExp(600)');await sleep(150);
   const leveledGame=await readGame();
   await gameWindow.webContents.executeJavaScript('window.gameHost.close()');await sleep(150);
@@ -675,6 +974,8 @@ app.whenReady().then(async()=>{
   for(let i=0;i<60;i++){if(gamePanel&&gamePanel.isVisible())break;await sleep(40);}
   const middleOpened=Boolean(gamePanel&&gamePanel.isVisible());
   const middleShows=middleOpened?await gamePanel.webContents.executeJavaScript(`Boolean(document.querySelector('.pet-status')&&document.getElementById('hero-name')?.textContent.includes('Lv.'))`):false;
+  const resumedBattle=middleOpened?await gamePanel.webContents.executeJavaScript(`(()=>({visible:!document.getElementById('battle-stage').hidden,hud:document.getElementById('battle-hud-text').textContent}))()`):{visible:false,hud:''};
+  const resumePassed=Boolean(resumeStart.id)&&resumedBattle.visible&&resumedBattle.hud.includes('/3');
   if(gamePanel&&!gamePanel.isDestroyed())await gamePanel.webContents.executeJavaScript('window.gameHost.close()');await sleep(150);
   const voiceWindow=await createVoicePanel();
   for(let i=0;i<60;i++){if(await voiceWindow.webContents.executeJavaScript('Boolean(document.querySelector("header"))'))break;await sleep(40);}
@@ -689,22 +990,29 @@ app.whenReady().then(async()=>{
   const voiceDraggable=Math.hypot(voiceAfter.x-voiceBefore.x,voiceAfter.y-voiceBefore.y)>8;
   await voiceWindow.webContents.executeJavaScript('window.voiceHost.close()');await sleep(120);
   result.panels={middleOpened,middleShows,voiceDraggable,gameDraggable,passed:middleOpened&&middleShows&&voiceDraggable&&gameDraggable};
-  result.game={initialGame,initialGameDom,startedGame,completedGame,completedDom,boughtGame,equippedGame,equippedDom,soldGame,leveledGame,
+  const runUpkeepPassed=runCostCheck.before&&runCostCheck.after
+   &&runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
+   &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
+   &&runCostCheck.after.hp===Math.max(0,runCostCheck.before.hp-runCostCheck.cost.hp);
+  result.game={initialGame,initialGameDom,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,cycleState,battleView,battleValid,slashSeen,ultimateCheck,ultimatePassed,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,useResult,consumablePassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
    passed:initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
-    &&Boolean(startedGame.activeRun)&&startedGame.gold===95
+    &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
-    &&completedDom.feedback.includes('副本')
-    &&boughtGame.inventory.length===1&&boughtGame.gold<completedGame.gold
-    &&equippedGame.equipment.weapon?.uid===boughtGame.inventory[0].uid&&equippedGame.power>powerBefore
-    &&equippedDom.bag.includes('1/24')&&soldGame.inventory.length===0&&soldGame.gold>boughtGame.gold
-    &&initialGameDom.thumbs===18&&equippedDom.thumbs===19
+    &&completedDom.feedback.includes('副本')&&dropPassed
+    &&boughtGame.inventory.some(i=>i.uid===buyResult.item.uid)&&boughtGame.gold<completedGame.gold
+    &&equippedGame.equipment.weapon?.uid===buyResult.item.uid&&equippedGame.power>powerBefore
+    &&!soldGame.inventory.some(i=>i.uid===buyResult.item.uid)&&soldGame.gold>boughtGame.gold
+    &&statPassed&&autoUsePassed
+    &&initialGameDom.thumbs>=18&&equippedDom.thumbs>=19
     &&initialGameDom.brokenThumbs===0&&equippedDom.brokenThumbs===0
-    &&initialGameDom.status.every(v=>v!=='—')&&gameDraggable
-    &&battleValid&&battleClosed&&completedGame.lastReward.bossDefeated===true
-    &&leveledGame.level>1};
+    &&initialGameDom.status.every(v=>v!=='—')
+   &&charPanelCheck.exists&&charPanelCheck.rows.some(r=>r.includes('攻击力'))&&charPanelCheck.rows.some(r=>r.includes('幸运值'))&&gameDraggable
+    &&battleValid&&slashSeen&&ultimatePassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
+    &&cycleButtonExists&&cycleState.cycle.enabled===true&&cycleState.cycle.id==='dungeon-1'
+    &&consumablePassed&&fusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&leveledGame.level>1};
   result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed);
   fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));app.exit(result.success?0:1);
  }catch(error){fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify({success:false,error:String(error),errors},null,2));console.error(error);app.exit(1);}
 }).catch(error=>{fs.writeFileSync(path.join(app.getPath('userData'),'startup-error.log'),String(error.stack||error));if(!testing&&!startupCheck)dialog.showErrorBox('光桌宠无法启动','启动失败，详情已写入用户数据目录的 startup-error.log。');app.exit(1);});
-app.on('before-quit',()=>{if(agentTimer)clearTimeout(agentTimer);stopRoam(petWindow,false);savePosition(petWindow);for(const w of BrowserWindow.getAllWindows())stopDrag(w);tray?.destroy();});
+app.on('before-quit',()=>{if(agentTimer)clearTimeout(agentTimer);if(bubbleTimer)clearTimeout(bubbleTimer);stopRoam(petWindow,false);savePosition(petWindow);for(const w of BrowserWindow.getAllWindows())stopDrag(w);tray?.destroy();});
 app.on('window-all-closed',()=>app.quit());

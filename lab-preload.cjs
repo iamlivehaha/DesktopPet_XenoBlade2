@@ -2,12 +2,14 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('motionHost',{
  getManifest:()=>ipcRenderer.invoke('motion:manifest'),
+ getBattleFrames:()=>ipcRenderer.invoke('game:battle-frames'),
  reportError:message=>ipcRenderer.send('motion:renderer-error',String(message)),
  openFloating:()=>ipcRenderer.invoke('motion:open-floating'),
  openGamePanel:()=>ipcRenderer.invoke('motion:open-game'),
  beginDrag:()=>ipcRenderer.invoke('motion:drag-start'),
  endDrag:()=>ipcRenderer.send('motion:drag-end'),
  popupMenu:()=>ipcRenderer.send('motion:menu'),
+ showBubble:(text,ms)=>ipcRenderer.invoke('motion:bubble',text,ms),
  saveAutoIdle:value=>ipcRenderer.send('motion:save-autonomy',Boolean(value)),
  planRoam:()=>ipcRenderer.invoke('motion:roam-plan'),
  startRoam:id=>ipcRenderer.send('motion:roam-start',id),
@@ -20,3 +22,4 @@ contextBridge.exposeInMainWorld('motionHost',{
  getPetState:()=>ipcRenderer.invoke('pet:state'),
  reportAction:action=>ipcRenderer.send('pet:action',action)
 });
+ipcRenderer.on('bubble:show',(_event,value)=>window.dispatchEvent(new CustomEvent('bubble:show',{detail:value})));

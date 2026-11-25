@@ -361,9 +361,11 @@ function showPetStats(st){
  set('stat-satiety',st.satiety);set('stat-mood',st.mood);set('stat-energy',st.energy);
 }
 function showBubble(text,ms){
+ const duration=ms||4200;
+ if(window.motionHost?.showBubble){window.motionHost.showBubble(text,duration).catch(()=>{});return;}
  const b=document.getElementById('pet-bubble');if(!b)return;
  b.textContent=text;b.hidden=false;
- clearTimeout(bubbleTimer);bubbleTimer=setTimeout(()=>{b.hidden=true;},ms||4200);
+ clearTimeout(bubbleTimer);bubbleTimer=setTimeout(()=>{b.hidden=true;},duration);
 }
 window.motionHost.onVoice(value=>{
  if(value?.type==='pet:state-changed')showPetStats(value.stats);

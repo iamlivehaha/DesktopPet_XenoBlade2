@@ -19,21 +19,74 @@ const BASE_NAMES = {
   armor: ['粗布衣', '皮质护甲', '锁子甲', '秘银铠甲', '星辰战铠'],
   accessory: ['玻璃护符', '幸运硬币', '月光坠饰', '古代指环', '誓约之冠'],
 };
-const DUNGEONS = [
-  { id: 'forest', name: '翠影林道', desc: '新手也敢踏入的林间小径', minLevel: 1, duration: 8000, fee: 5, exp: [20, 34], gold: [14, 26], drop: 0.45, boost: 0 },
-  { id: 'cave', name: '晶辉洞窟', desc: '晶石闪烁的幽深洞窟', minLevel: 5, duration: 12000, fee: 18, exp: [55, 85], gold: [42, 68], drop: 0.62, boost: 1 },
-  { id: 'ruins', name: '古代遗迹', desc: '尘封于时光中的试炼场', minLevel: 10, duration: 16000, fee: 45, exp: [130, 190], gold: [105, 155], drop: 0.78, boost: 2 },
-  { id: 'abyss', name: '禁忌深渊', desc: '只有强者才能生还的地方', minLevel: 18, duration: 22000, fee: 110, exp: [300, 430], gold: [250, 360], drop: 0.92, boost: 3 },
+const MAX_LEVEL = 200;
+const LEVEL_STEP = 10;
+const DUNGEON_THEMES = [
+  { name: '翠影林道', desc: '林间小径', boss: '翠影林主' },
+  { name: '晶辉洞窟', desc: '幽深洞窟', boss: '晶辉晶王' },
+  { name: '古代遗迹', desc: '失落试炼场', boss: '遗迹守护者' },
+  { name: '禁忌深渊', desc: '强者生还之地', boss: '深渊领主' },
 ];
-const ENEMY_NAMES = ['游荡史莱姆', '暗影小怪', '林间哥布林', '晶簇守卫', '遗迹傀儡'];
-const BOSS_NAMES = ['翠影林主', '晶辉晶王', '遗迹守护者', '深渊领主'];
-const MAX_BAG = 24;
+const tierLabel = index => `Tier ${Math.max(1, Math.floor(Number(index) || 0) + 1)}`;
+const expToNext = level => Math.round(60 * Math.pow(Math.max(1, level), 1.6));
+const DUNGEONS = Array.from({ length: MAX_LEVEL / LEVEL_STEP }, (_, i) => {
+  const segment = i + 1, theme = DUNGEON_THEMES[i % 4], round = Math.floor(i / 4);
+  const minLevel = i * LEVEL_STEP + 1;
+  const need = expToNext(minLevel);
+  const goldBase = Math.max(24, Math.round(24 * Math.pow(1.22, i)));
+  return {
+    id: `dungeon-${segment}`, name: `${theme.name}·${tierLabel(round)}`,
+    desc: `${theme.desc} · Lv.${minLevel}-${minLevel + 9} 分段`,
+    minLevel, maxLevel: minLevel + 9, tier: i, boss: theme.boss,
+    duration: 10000 + i * 1200,
+    fee: Math.max(5, Math.round(goldBase * 1.25 * 0.12 / 5) * 5),
+    exp: [Math.round(need * 0.22), Math.round(need * 0.36)],
+    gold: [goldBase, Math.round(goldBase * 1.5)],
+    drop: 0.25 + i * 0.005, boost: Math.min(4, Math.floor(i / 5)),
+  };
+});
+const MONSTERS = [
+  { name: '游荡史莱姆', icon: 'slime' }, { name: '暗影小怪', icon: 'imp' },
+  { name: '林间哥布林', icon: 'goblin' }, { name: '晶簇守卫', icon: 'golem' },
+  { name: '遗迹傀儡', icon: 'puppet' },
+];
+const ENEMY_NAMES = MONSTERS.map(m => m.name);
+const BOSS_ICONS = ['boss-forest', 'boss-crystal', 'boss-ruins', 'boss-abyss'];
+const BOSS_NAMES = DUNGEON_THEMES.map(t => t.boss);
+const ITEM_KINDS = { equipment: '装备', potion: '药水', food: '食物', fun: '娱乐' };
+const CONSUMABLES = [
+  { uid: 'potion-tiny', name: '微光药剂', kind: 'potion', rarity: 'common', levelReq: 1, price: 15, effect: { energy: 18, mood: 2, hp: 12 } },
+  { uid: 'potion-glow', name: '晶辉药剂', kind: 'potion', rarity: 'uncommon', levelReq: 11, price: 40, effect: { energy: 32, mood: 5, hp: 28 } },
+  { uid: 'potion-star', name: '星辰秘药', kind: 'potion', rarity: 'rare', levelReq: 41, price: 95, effect: { energy: 55, mood: 10, hp: 50 } },
+  { uid: 'food-bread', name: '热腾面包', kind: 'food', rarity: 'common', levelReq: 1, price: 12, effect: { satiety: 22, mood: 3 } },
+  { uid: 'food-tea', name: '芳香红茶', kind: 'food', rarity: 'uncommon', levelReq: 11, price: 35, effect: { satiety: 14, mood: 12 } },
+  { uid: 'food-feast', name: 'Sky 宴席', kind: 'food', rarity: 'rare', levelReq: 61, price: 110, effect: { satiety: 45, mood: 20 } },
+  { uid: 'fun-ball', name: '弹力绒球', kind: 'fun', rarity: 'common', levelReq: 1, price: 10, effect: { mood: 18, energy: -4 } },
+  { uid: 'fun-book', name: '游记绘本', kind: 'fun', rarity: 'uncommon', levelReq: 21, price: 45, effect: { mood: 26, energy: -2 } },
+  { uid: 'fun-crown', name: '庆典礼冠', kind: 'fun', rarity: 'epic', levelReq: 91, price: 160, effect: { mood: 48, energy: 6 } },
+];
+const FUSION_RULES = {
+  common: { chance: 0.55, to: 'uncommon' },
+  uncommon: { chance: 0.4, to: 'rare' },
+  rare: { chance: 0.25, to: 'epic' },
+  epic: { chance: 0.12, to: 'legendary' },
+  legendary: null,
+};
+const FUSION_FEE = tier => Math.max(10, Math.round(20 * Math.pow(1.22, tier) / 5) * 5);
+const MAX_STACK = 999;
+const BAG_COLS = 5, BAG_ROWS = 6, BAG_PER_PAGE = BAG_COLS * BAG_ROWS;
+const BAG_START_PAGES = 3, BAG_MAX_PAGES = 10;
+const bagExpandCost = pages => Math.round(500 * Math.pow(2.2, pages - BAG_START_PAGES) / 50) * 50;
+const MAX_BAG = BAG_PER_PAGE * BAG_MAX_PAGES;
+const RUN_COST = { mood: 8, energy: 16, hp: 18 };
+const AUTO_USE = { enabled: false, thresholds: { mood: 35, energy: 30, hp: 40 } };
 const DEFAULTS = {
   level: 1, exp: 0, gold: 100, inventory: [],
   equipment: { weapon: null, armor: null, accessory: null },
-  runs: {}, totalRuns: 0, nextUid: 1, activeRun: null, lastReward: null,
+  runs: {}, totalRuns: 0, nextUid: 1, activeRun: null, lastReward: null, pendingDrop: null,
+  cycle: { enabled: false, id: null }, autoUse: { ...AUTO_USE, thresholds: { ...AUTO_USE.thresholds } },
+  bagPages: BAG_START_PAGES,
 };
-const expToNext = level => 80 + Math.max(1, level) * 40;
 const clampInt = n => Math.max(0, Math.floor(Number(n) || 0));
 const randInt = (min, max, mult = 1) => Math.max(1, Math.round((min + Math.random() * (max - min + 1)) * mult));
 const statePath = () => path.join(app.getPath('userData'), 'game-state.json');
@@ -44,10 +97,17 @@ function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(statePath(), 'utf8'));
     cache = { ...DEFAULTS, ...raw, equipment: { ...DEFAULTS.equipment, ...(raw.equipment || {}) } };
+    for (const slot of Object.keys(cache.equipment)) if (!SLOT_KEYS.includes(slot)) delete cache.equipment[slot];
     cache.inventory = Array.isArray(cache.inventory) ? cache.inventory : [];
     cache.runs = cache.runs && typeof cache.runs === 'object' ? cache.runs : {};
+    cache.cycle = cache.cycle && typeof cache.cycle === 'object' ? cache.cycle : { enabled: false, id: null };
+    cache.autoUse = cache.autoUse && typeof cache.autoUse === 'object' ? cache.autoUse : { ...AUTO_USE, thresholds: { ...AUTO_USE.thresholds } };
+    cache.autoUse.thresholds = { ...AUTO_USE.thresholds, ...(cache.autoUse.thresholds || {}) };
+    cache.bagPages = Math.max(BAG_START_PAGES, Math.min(BAG_MAX_PAGES, clampInt(cache.bagPages) || BAG_START_PAGES));
+    for (const it of cache.inventory) if (!(it.count > 0)) it.count = 1;
     if (cache.activeRun && !(cache.activeRun.endsAt > 0)) cache.activeRun = null;
   } catch { cache = { ...DEFAULTS, equipment: { ...DEFAULTS.equipment } }; }
+  for (const it of cache.inventory) if (!(it.count > 0)) it.count = 1;
   return cache;
 }
 function save() {
@@ -63,6 +123,16 @@ function atkOf(s = load()) {
     if (item) atk += (item.atk || 0);
   }
   return Math.round(atk);
+}
+function statsOf(s = load()) {
+  const stats = { atk: 8 + s.level * 2, def: 5 + s.level, luck: 3 + Math.floor(s.level / 2) };
+  for (const uid of Object.values(s.equipment || {})) {
+    const item = (s.inventory || []).find(i => i.uid === uid);
+    if (item) { stats.atk += item.atk || 0; stats.def += item.def || 0; stats.luck += item.luck || 0; }
+  }
+  for (const k of Object.keys(stats)) stats[k] = Math.round(stats[k]);
+  stats.power = Math.round(10 + s.level * 6 + stats.atk * 2 + stats.def * 1.5 + stats.luck);
+  return stats;
 }
 function powerOf(s = load()) {
   let power = 10 + s.level * 6;
@@ -83,27 +153,43 @@ function equippedDetails(s = load()) {
 function publicGame() {
   const s = load();
   return {
-    level: s.level, exp: s.exp, expToNext: expToNext(s.level), gold: s.gold,
-    power: powerOf(s), atk: atkOf(s), maxBag: MAX_BAG,
+    level: s.level, maxLevel: MAX_LEVEL, rank: Math.min(MAX_LEVEL, Math.floor((Math.max(1, s.level) - 1) / LEVEL_STEP) + 1),
+    rankName: tierLabel(Math.floor((Math.min(MAX_LEVEL, Math.max(1, s.level)) - 1) / (LEVEL_STEP * 2))),
+    exp: s.exp, expToNext: s.level >= MAX_LEVEL ? 0 : expToNext(s.level), gold: s.gold,
+    power: powerOf(s), atk: atkOf(s), stats: statsOf(s), maxBag: MAX_BAG, maxStack: MAX_STACK,
+    bag: { pages: s.bagPages, maxPages: BAG_MAX_PAGES, perPage: BAG_PER_PAGE, cols: BAG_COLS, rows: BAG_ROWS,
+      capacity: s.bagPages * BAG_PER_PAGE, used: s.inventory.length,
+      expandCost: s.bagPages < BAG_MAX_PAGES ? bagExpandCost(s.bagPages) : null },
+    cycle: { ...s.cycle }, autoUse: { ...s.autoUse, thresholds: { ...s.autoUse.thresholds } },
+    runCost: { ...RUN_COST },
     inventory: (s.inventory || []).slice(),
     equipment: equippedDetails(s),
     activeRun: s.activeRun ? { ...s.activeRun, remaining: Math.max(0, s.activeRun.endsAt - Date.now()) } : null,
-    runs: { ...s.runs }, totalRuns: s.totalRuns, lastReward: s.lastReward,
-    dungeons: DUNGEONS.map(d => ({ ...d, unlocked: s.level >= d.minLevel })),
-    shop: shopItems(), rarities: RARITIES, slots: SLOTS,
+    runs: { ...s.runs }, totalRuns: s.totalRuns, lastReward: s.lastReward, pendingDrop: s.pendingDrop,
+    dungeons: DUNGEONS.map(d => ({ ...d, unlocked: s.level >= d.minLevel, recommended: s.level <= d.maxLevel })),
+    shop: shopItems(), rarities: RARITIES, slots: SLOTS, itemKinds: ITEM_KINDS, shopMaxRarity: SHOP_MAX_RARITY,
+    fusion: FUSION_RULES,
   };
 }
+const SHOP_MAX_RARITY = 'uncommon';
+const isShopRarity = rarity => RARITY_ORDER.indexOf(rarity) <= RARITY_ORDER.indexOf(SHOP_MAX_RARITY);
 function shopItems() {
   const items = [];
-  for (let r = 0; r < RARITY_ORDER.length; r++) {
-    const rarity = RARITY_ORDER[r], mult = RARITIES[rarity].mult, base = 4 + r * 3;
-    for (const slot of SLOT_KEYS) {
-      const stats = { atk: 0, def: 0, luck: 0 };
-      if (slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
-      if (slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
-      if (slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
-      const price = Math.round((60 + r * 55) * mult / 5) * 5;
-      items.push({ uid: `shop-${slot}-${r}`, name: BASE_NAMES[slot][r], slot, rarity, levelReq: 1 + r * 4, ...stats, price });
+  for (const c of CONSUMABLES) if (isShopRarity(c.rarity)) items.push({ ...c, kind: c.kind, effect: { ...c.effect } });
+  for (const d of DUNGEONS) {
+    for (let r = 0; r < RARITY_ORDER.length; r++) {
+      const rarity = RARITY_ORDER[r];
+      if (!isShopRarity(rarity)) continue;
+      const mult = RARITIES[rarity].mult, base = 4 + r * 3 + d.tier * 3;
+      for (const slot of SLOT_KEYS) {
+        const stats = { atk: 0, def: 0, luck: 0 };
+        if (slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
+        if (slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
+        if (slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
+        const price = Math.max(20, Math.round((60 + r * 55) * Math.pow(1.22, d.tier) * mult / 5) * 5);
+        items.push({ uid: `shop-${slot}-${r}-g${d.tier}`, name: `${BASE_NAMES[slot][r]}·${tierLabel(Math.floor(d.tier / 4))}`,
+          kind: 'equipment', slot, rarity, levelReq: d.minLevel + r * 2, tier: d.tier, ...stats, price });
+      }
     }
   }
   return items;
@@ -111,7 +197,7 @@ function shopItems() {
 function rollRarity(boost = 0) {
   const weights = RARITY_ORDER.map((r, i) => {
     let w = RARITIES[r].weight;
-    if (boost > 0) w = i < boost ? Math.max(1, Math.round(w / (boost + 1))) : w * (boost + 1);
+    if (boost > 0) w = i < 2 ? Math.max(1, Math.round(w * Math.pow(0.85, boost))) : w * (1 + boost * 0.12);
     return w;
   });
   const total = weights.reduce((a, b) => a + b, 0);
@@ -126,16 +212,67 @@ function rollItem(s, boost, tier, forcedRarity = null) {
   if (slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
   if (slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
   if (slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
-  const price = Math.max(5, Math.round((40 + tier * 30) * mult / 5) * 5);
-  return { uid: `i${s.nextUid++}`, name: BASE_NAMES[slot][Math.min(4, tier)] + '·' + RARITIES[rarity].name, slot, rarity, levelReq: 1 + tier * 3, ...stats, price };
+  const price = Math.max(5, Math.round(40 * Math.pow(1.22, tier) * mult / 5) * 5);
+  return { uid: `i${s.nextUid++}`, templateUid: `drop-${slot}-${rarity}-${tier}`, name: BASE_NAMES[slot][Math.min(4, tier)] + '·' + RARITIES[rarity].name, kind: 'equipment', slot, rarity, levelReq: 1 + tier * 3, tier, count: 1, ...stats, price };
 }
 function grantExp(n) {
   const s = load();
+  if (s.level >= MAX_LEVEL) return 0;
   s.exp += clampInt(n);
   let levels = 0;
-  while (s.exp >= expToNext(s.level)) { s.exp -= expToNext(s.level); s.level++; levels++; }
+  while (s.level < MAX_LEVEL && s.exp >= expToNext(s.level)) { s.exp -= expToNext(s.level); s.level++; levels++; }
+  if (s.level >= MAX_LEVEL) s.exp = 0;
   save();
   return levels;
+}
+function expandBag() {
+  const s = load();
+  if (s.bagPages >= BAG_MAX_PAGES) throw new Error('背包已达最大页数');
+  const cost = bagExpandCost(s.bagPages);
+  if (s.gold < cost) throw new Error(`扩容需要 ${cost} 金`);
+  s.gold -= cost;
+  s.bagPages++;
+  save();
+  return publicGame();
+}
+function setAutoUse(enabled, thresholds = null) {
+  const s = load();
+  s.autoUse = { enabled: Boolean(enabled), thresholds: { ...s.autoUse.thresholds, ...(thresholds || {}) } };
+  save();
+  return publicGame();
+}
+function pickAutoItem(s, key) {
+  return s.inventory.find(i => i.effect && (i.effect[key] || 0) > 0 && (i.count || 1) > 0);
+}
+function consumeAutoItems(stats) {
+  const s = load();
+  if (!s.autoUse?.enabled) return { used: [], stats, effects: {} };
+  const th = s.autoUse.thresholds || {}, used = [], effects = {};
+  for (const key of ['mood', 'energy', 'satiety', 'hp']) {
+    let guard = 0;
+    while ((stats[key] ?? 0) < (th[key] ?? 0) && guard++ < 20) {
+      const item = pickAutoItem(s, key);
+      if (!item) break;
+      for (const k of ['mood', 'energy', 'satiety', 'hp']) {
+        const delta = Number(item.effect?.[k]) || 0;
+        if (!delta) continue;
+        effects[k] = (effects[k] || 0) + delta;
+        stats[k] = Math.max(0, Math.min(100, (stats[k] ?? 0) + delta));
+      }
+      if ((item.count || 1) > 1) item.count -= 1;
+      else s.inventory = s.inventory.filter(i => i.uid !== item.uid);
+      used.push(item.name);
+    }
+  }
+  save();
+  return { used, stats, effects };
+}
+function setCycle(enabled, id = null) {
+  const s = load();
+  if (enabled && id && !DUNGEONS.some(d => d.id === id && s.level >= d.minLevel)) throw new Error('副本不可用');
+  s.cycle = { enabled: Boolean(enabled), id: enabled ? id : null };
+  save();
+  return publicGame();
 }
 function grantGold(n) {
   const s = load();
@@ -156,7 +293,9 @@ function startRun(id) {
   for (let i = 0; i < count; i++) {
     const isBoss = i === count - 1;
     const maxHp = Math.round((atk * 2.2 + 18 + tier * 14) * (isBoss ? 3.2 : 1));
-    enemies.push({ name: isBoss ? BOSS_NAMES[tier] : ENEMY_NAMES[(tier + i) % ENEMY_NAMES.length], maxHp, hp: maxHp, isBoss });
+    enemies.push({ name: isBoss ? BOSS_NAMES[tier % BOSS_NAMES.length] : MONSTERS[(tier + i) % MONSTERS.length].name,
+      icon: isBoss ? BOSS_ICONS[tier % BOSS_ICONS.length] : MONSTERS[(tier + i) % MONSTERS.length].icon,
+      maxHp, hp: maxHp, isBoss });
   }
   s.activeRun = { id, startedAt: Date.now(), endsAt: Date.now() + d.duration,
     battle: { enemies, index: 0, atk, hits: 0, bossDefeated: false } };
@@ -175,45 +314,122 @@ function completeRun(force = false) {
   const gold = randInt(d.gold[0], d.gold[1], multiplier);
   let item = Math.random() < d.drop ? rollItem(s, d.boost, tier) : null;
   const bossDefeated = Boolean(s.activeRun?.battle?.bossDefeated);
-  if (bossDefeated && Math.random() < 0.1) item = rollItem(s, Math.max(2, d.boost), tier + 1, Math.random() < 0.25 ? 'epic' : 'rare');
+  if (bossDefeated && Math.random() < 0.05) item = rollItem(s, Math.max(2, d.boost), tier + 1, Math.random() < 0.1 ? 'epic' : 'rare');
+  const rare = item && RARITY_ORDER.indexOf(item.rarity) >= RARITY_ORDER.indexOf('rare');
+  if (item && rare) s.pendingDrop = item;
+  else if (item && s.inventory.length < s.bagPages * BAG_PER_PAGE) s.inventory.push(item);
+  else if (item) s.pendingDrop = item;
   const levels = grantExp(exp);
   s.gold += gold;
   s.totalRuns++;
   const prev = s.runs[d.id] || { clears: 0, bestExp: 0, bestGold: 0 };
   s.runs[d.id] = { clears: prev.clears + 1, bestExp: Math.max(prev.bestExp, exp), bestGold: Math.max(prev.bestGold, gold) };
-  s.lastReward = { id: d.id, name: d.name, exp, gold, item, levels, bossDefeated, at: Date.now() };
+  s.lastReward = { id: d.id, name: d.name, exp, gold, item, dropPending: Boolean(item && s.pendingDrop?.uid === item.uid), levels, bossDefeated, at: Date.now() };
   s.activeRun = null;
   save();
   return { ...s.lastReward, level: s.level, power: powerOf(s), game: publicGame() };
 }
-function buyItem(templateUid) {
+function buyItem(templateUid, amount = 1) {
   const s = load();
   const t = shopItems().find(i => i.uid === templateUid);
   if (!t) throw new Error('商品不存在');
   if (s.level < t.levelReq) throw new Error(`需要 Lv.${t.levelReq}`);
-  if (s.gold < t.price) throw new Error('金币不足');
-  if (s.inventory.length >= MAX_BAG) throw new Error('背包已满');
-  s.gold -= t.price;
-  const item = { ...t, uid: `i${s.nextUid++}`, name: t.name + '·' + RARITIES[t.rarity].name, price: Math.round(t.price * 0.4) };
-  s.inventory.push(item);
+  const qty = Math.max(1, Math.min(MAX_STACK, clampInt(amount)));
+  const cost = t.price * qty;
+  if (s.gold < cost) throw new Error('金币不足');
+  const stackable = t.kind !== 'equipment';
+  let item = stackable ? s.inventory.find(i => i.templateUid === templateUid && (i.count || 0) < MAX_STACK) : null;
+  if (!item) {
+    if (s.inventory.length >= s.bagPages * BAG_PER_PAGE) throw new Error('背包已满，请扩容');
+    item = { ...t, uid: `i${s.nextUid++}`, templateUid, name: t.name + (t.kind === 'equipment' ? '·' + RARITIES[t.rarity].name : ''), price: Math.round(t.price * 0.3), count: 0 };
+    s.inventory.push(item);
+  }
+  const add = Math.min(qty, MAX_STACK - (item.count || 0));
+  item.count = (item.count || 0) + add;
+  s.gold -= t.price * add;
   save();
   return { item, game: publicGame() };
 }
-function sellItem(uid) {
+function sellItem(uid, amount = null) {
   const s = load();
-  const idx = s.inventory.findIndex(i => i.uid === uid);
-  if (idx < 0) throw new Error('物品不存在');
-  const item = s.inventory[idx];
-  s.gold += item.price || 5;
-  s.inventory.splice(idx, 1);
-  for (const slot of SLOT_KEYS) if (s.equipment?.[slot] === uid) s.equipment[slot] = null;
+  const item = s.inventory.find(i => i.uid === uid);
+  if (!item) throw new Error('物品不存在');
+  const count = item.count || 1;
+  const qty = amount === null ? count : Math.max(1, Math.min(count, clampInt(amount)));
+  const gold = (item.price || 5) * qty;
+  s.gold += gold;
+  if (qty >= count) {
+    s.inventory = s.inventory.filter(i => i.uid !== uid);
+    for (const slot of SLOT_KEYS) if (s.equipment?.[slot] === uid) s.equipment[slot] = null;
+  } else item.count -= qty;
+  save();
+  return { item, qty, gold, game: publicGame() };
+}
+function consumeItem(uid, qty = 1) {
+  const s = load();
+  const item = s.inventory.find(i => i.uid === uid);
+  if (!item) throw new Error('物品不存在');
+  const count = item.count || 1;
+  const used = Math.max(1, Math.min(count, clampInt(qty)));
+  const remaining = count - used;
+  if (remaining <= 0) {
+    s.inventory = s.inventory.filter(i => i.uid !== uid);
+    for (const slot of SLOT_KEYS) if (s.equipment?.[slot] === uid) s.equipment[slot] = null;
+  } else item.count = remaining;
+  save();
+  return { item, qty: used, remaining, game: publicGame() };
+}
+function collectDrop() {
+  const s = load();
+  if (!s.pendingDrop) throw new Error('没有待拾取的掉落');
+  if (s.inventory.length >= s.bagPages * BAG_PER_PAGE) throw new Error('背包已满，请扩容后再拾取');
+  const item = s.pendingDrop;
+  s.inventory.push(item);
+  s.pendingDrop = null;
   save();
   return { item, game: publicGame() };
+}
+function qaGrantDrop(rarity = 'rare') {
+  const s = load();
+  const allowed = RARITY_ORDER.includes(rarity) ? rarity : 'rare';
+  s.pendingDrop = rollItem(s, 2, 4, allowed);
+  save();
+  return publicGame();
+}
+function fuseItems(uidA, uidB) {
+  const s = load();
+  const a = s.inventory.find(i => i.uid === uidA), b = s.inventory.find(i => i.uid === uidB);
+  if (!a || !b || a.uid === b.uid) throw new Error('需要选择两件不同装备');
+  if (a.kind !== 'equipment' || b.kind !== 'equipment') throw new Error('只有装备可以融合');
+  if (a.slot !== b.slot) throw new Error('只能融合相同部位的装备');
+  if ((a.tier ?? 0) !== (b.tier ?? 0)) throw new Error('只能融合相同等级的装备');
+  const rule = FUSION_RULES[a.rarity];
+  if (!rule) throw new Error('传说装备无法继续融合');
+  const fee = FUSION_FEE(a.tier ?? 0);
+  if (s.gold < fee) throw new Error(`融合需要 ${fee} 金`);
+  s.gold -= fee;
+  const success = Math.random() < rule.chance;
+  const resultRarity = success ? rule.to : a.rarity;
+  s.inventory = s.inventory.filter(i => i.uid !== uidA && i.uid !== uidB);
+  for (const slot of SLOT_KEYS) if (s.equipment?.[slot] === uidA || s.equipment?.[slot] === uidB) s.equipment[slot] = null;
+  const result = rollItem(s, Math.max(2, Math.floor((a.tier ?? 0) / 4)), a.tier ?? 0, resultRarity);
+  result.slot = a.slot;
+  result.name = BASE_NAMES[a.slot][Math.min(4, a.tier ?? 0)] + '·' + RARITIES[resultRarity].name;
+  const stats = { atk: 0, def: 0, luck: 0 };
+  const mult = RARITIES[resultRarity].mult, base = 4 + (a.tier ?? 0) * 4;
+  if (a.slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
+  if (a.slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
+  if (a.slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
+  Object.assign(result, stats);
+  s.inventory.push(result);
+  save();
+  return { success, fee, materials: [a, b], item: result, game: publicGame() };
 }
 function equipItem(uid) {
   const s = load();
   const item = s.inventory.find(i => i.uid === uid);
   if (!item) throw new Error('物品不存在');
+  if (item.kind !== 'equipment' || !SLOT_KEYS.includes(item.slot)) throw new Error('该物品不可装备');
   if (s.level < (item.levelReq || 1)) throw new Error(`需要 Lv.${item.levelReq}`);
   s.equipment[item.slot] = uid;
   save();
@@ -239,7 +455,7 @@ function markBossDefeated() {
   return true;
 }
 module.exports = {
-  RARITIES, RARITY_ORDER, SLOTS, DUNGEONS, MAX_BAG,
-  expToNext, powerOf, atkOf, load, save, publicGame, shopItems,
-  grantExp, grantGold, startRun, completeRun, buyItem, sellItem, equipItem, unequipItem, markBossDefeated, resetForQA,
+  RARITIES, RARITY_ORDER, SLOTS, ITEM_KINDS, CONSUMABLES, DUNGEONS, MAX_BAG, BAG_PER_PAGE,
+  expToNext, powerOf, atkOf, statsOf, load, save, publicGame, shopItems,
+  grantExp, grantGold, setCycle, setAutoUse, consumeAutoItems, expandBag, startRun, completeRun, buyItem, sellItem, consumeItem, collectDrop, qaGrantDrop, fuseItems, equipItem, unequipItem, markBossDefeated, resetForQA,
 };

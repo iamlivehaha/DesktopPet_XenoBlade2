@@ -8,6 +8,7 @@ const DEFAULTS = {
   satiety: 72,
   mood: 80,
   energy: 85,
+  hp: 100,
   lastTick: 0,
   totalInteractions: 0,
   lastAction: null,
@@ -104,7 +105,7 @@ function save() {
 }
 function publicState() {
   const s = load();
-  return { satiety: clamp(s.satiety), mood: clamp(s.mood), energy: clamp(s.energy),
+  return { satiety: clamp(s.satiety), mood: clamp(s.mood), energy: clamp(s.energy), hp: clamp(s.hp),
     totalInteractions: s.totalInteractions, lastAction: s.lastAction };
 }
 // 按经过的分钟衰减属性（由主进程定时器调用）
@@ -130,6 +131,14 @@ function applyAction(action, persona) {
   save();
   return publicState();
 }
+// 使用道具：按效果直接调整三维状态
+function applyEffect(effect) {
+  const s = load();
+  for (const key of ['satiety', 'mood', 'energy', 'hp']) s[key] = clamp(s[key] + (Number(effect?.[key]) || 0));
+  s.totalInteractions = (s.totalInteractions || 0) + 1;
+  save();
+  return publicState();
+}
 // 智能体评估：返回最需要处理的索求（或 null）
 function evaluate(persona, outfit) {
   const s = load();
@@ -150,4 +159,4 @@ function personaModel(persona) {
   return PERSONA_MODEL[persona] || PERSONA_MODEL.mythra;
 }
 
-module.exports = { DEFAULTS, PERSONA_MODEL, ACTION_EFFECTS, load, save, publicState, decay, applyAction, evaluate, personaModel };
+module.exports = { DEFAULTS, PERSONA_MODEL, ACTION_EFFECTS, load, save, publicState, decay, applyAction, applyEffect, evaluate, personaModel };
