@@ -2,10 +2,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('gameHost', {
   read: () => ipcRenderer.invoke('game:read'),
+  getAppearance: () => ipcRenderer.invoke('game:appearance'),
   startRun: id => ipcRenderer.invoke('game:start-run', id),
   setCycle: (enabled,id) => ipcRenderer.invoke('game:set-cycle', enabled, id),
   getBattleFrames: () => ipcRenderer.invoke('game:battle-frames'),
   reportBossDefeated: () => ipcRenderer.invoke('game:boss-defeated'),
+  enemyAttack: damage => ipcRenderer.invoke('game:enemy-attack', damage),
+  abortRun: () => ipcRenderer.invoke('game:abort-run'),
   buy: uid => ipcRenderer.invoke('game:buy', uid),
   sell: (uid,amount) => ipcRenderer.invoke('game:sell', uid, amount),
   use: uid => ipcRenderer.invoke('game:use', uid),

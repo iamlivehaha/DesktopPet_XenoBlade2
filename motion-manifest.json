@@ -10329,5 +10329,67 @@
         "assets/mythra/drag-33.png": "assets/outfit-new/mythra/drag-3.png"
       }
     }
+  },
+  "battle": {
+    "attacks": {
+      "slash1": {
+        "frames": [
+          "attack-slash1_01.png",
+          "attack-slash1_02.png",
+          "attack-slash1_03.png",
+          "attack-slash1_04.png",
+          "attack-slash1_05.png",
+          "attack-slash1_06.png",
+          "attack-slash1_07.png",
+          "attack-slash1_08.png"
+        ],
+        "ms": 90,
+        "hitAt": 4
+      },
+      "slash2": {
+        "frames": [
+          "attack-slash2_01.png",
+          "attack-slash2_02.png",
+          "attack-slash2_03.png",
+          "attack-slash2_04.png",
+          "attack-slash2_05.png",
+          "attack-slash2_06.png",
+          "attack-slash2_07.png",
+          "attack-slash2_08.png"
+        ],
+        "ms": 90,
+        "hitAt": 4
+      },
+      "thrust": {
+        "frames": [
+          "attack-thrust_01.png",
+          "attack-thrust_02.png",
+          "attack-thrust_03.png",
+          "attack-thrust_04.png",
+          "attack-thrust_05.png",
+          "attack-thrust_06.png",
+          "attack-thrust_07.png",
+          "attack-thrust_08.png"
+        ],
+        "ms": 85,
+        "hitAt": 5
+      }
+    },
+    "ultimate": {
+      "frames": [
+        "ult-slash-0.png",
+        "ult-slash-1.png",
+        "ult-slash-2.png",
+        "ult-slash-3.png",
+        "ult-slash-4.png",
+        "ult-slash-5.png",
+        "ult-slash-6.png",
+        "ult-slash-7.png",
+        "ult-slash-8.png",
+        "ult-slash-9.png"
+      ],
+      "ms": 110,
+      "hitAt": 5
+    }
   }
 }

@@ -257,10 +257,23 @@ window.motionHost.getPetState?.().then(showPetStats).catch(()=>{});
   controller.request('drag','drag',100,{hold:true});dragging=true;
   window.motionHost.beginDrag().catch(e=>window.motionHost.reportError(String(e)));
  }
+ const RANDOM_TOUCH_ACTIONS=['idleSmile','idleSpark','idleConfident','idleQuestion','idleTsundere','idleShy','cheer','idleStretch','music','lookAround'];
+ function actionForPoint(rx,ry){
+  const rect=stage.getBoundingClientRect();
+  const x=Math.max(0,Math.min(500,(rx-rect.left)/Math.max(1,rect.width)*500));
+  const y=Math.max(0,Math.min(500,(ry-rect.top)/Math.max(1,rect.height)*500));
+  if(y<175)return 'cheer';
+  if(y<285&&x>=155&&x<=345)return 'idleShy';
+  if(y<330&&(x<155||x>345)){
+   const pool=RANDOM_TOUCH_ACTIONS.filter(a=>manifest.actions[a]&&availableActions().some(([k])=>k===a));
+   return pool.length?pool[Math.floor(Math.random()*pool.length)]:'idleSmile';
+  }
+  return 'headpat';
+ }
  stage.addEventListener('pointerdown',e=>{
   if(e.button===1){e.preventDefault();interruptRoam();window.motionHost.openGamePanel();return;}
   if(e.button!==0)return;e.preventDefault();interruptRoam();clearHover();interact();
-  press={id:e.pointerId,x:e.screenX,y:e.screenY,lastX:e.screenX,lastY:e.screenY,timer:setTimeout(beginDrag,160)};
+  press={id:e.pointerId,x:e.screenX,y:e.screenY,lastX:e.screenX,lastY:e.screenY,clientX:e.clientX,clientY:e.clientY,timer:setTimeout(beginDrag,160)};
   stage.setPointerCapture(e.pointerId);
  });
  stage.addEventListener('pointermove',e=>{
@@ -272,7 +285,11 @@ window.motionHost.getPetState?.().then(showPetStats).catch(()=>{});
  function finishPress(cancelled=false){
   if(!press&&!dragging)return;const p=press;press=null;if(p)clearTimeout(p.timer);
   if(dragging){dragging=false;controller.release('drag');window.motionHost.endDrag();suppressHover=performance.now()+700;}
-  else if(!cancelled)controller.request('manual','headpat',40);
+  else if(!cancelled){
+   const action=actionForPoint(p.clientX??p.x,p.clientY??p.y);
+   controller.request('manual',action,40);
+   window.__bodyClickQA={action,clientX:p.clientX,clientY:p.clientY};
+  }
   if(p&&stage.hasPointerCapture(p.id))stage.releasePointerCapture(p.id);interact();
  }
  stage.addEventListener('pointerup',()=>finishPress());stage.addEventListener('pointercancel',()=>finishPress(true));
@@ -410,14 +427,14 @@ window.motionHost.onMenu(value=>{
    else{const d=manifest.actions[action],all=['start','loop','end'].flatMap(p=>d[p].frames.map(f=>({...f,phase:p})));const f=all[index];s={...s,action,phase:f.phase,index:0,asset:f.asset,nativeIndex:null,frameMs:f.ms,phaseTime:1000};}
    render(s,true);return true;
   },
-  getState(){const s=controller.snapshot(),asset=displayed?.asset,drawn=asset?visualAsset(asset):null;const set=currentPersona==='pyra'?pyraImages:images;const im=drawn?set.get(drawn)||set.get(asset):null;return{action:s.action,phase:s.phase,index:s.index,dragging,pressing:Boolean(press),intents:controller.intents.size,persona:currentPersona,asset,drawnAsset:drawn,imgW:im?.naturalWidth,scale:currentScale,canvas:[canvases[1].width,canvases[1].height],pyraCount:pyraImages.size,mythraCount:images.size,referenceFailures:referenceFailures.slice(0,3)};},
+  getState(){const s=controller.snapshot(),asset=displayed?.asset,drawn=asset?visualAsset(asset):null;const set=currentPersona==='pyra'?pyraImages:images;const im=drawn?set.get(drawn)||set.get(asset):null;return{action:s.action,phase:s.phase,index:s.index,dragging,pressing:Boolean(press),intents:controller.intents.size,persona:currentPersona,asset,drawnAsset:drawn,imgW:im?.naturalWidth,scale:currentScale,canvas:[canvases[1].width,canvases[1].height],pyraCount:pyraImages.size,mythraCount:images.size,bodyClick:window.__bodyClickQA||null,referenceFailures:referenceFailures.slice(0,3)};},
   async startRoamTest(){
    if(!testing||!floating)return false;
    window.motionQA.prepareInputTest();roamEnabled=true;nextRoam=0;
    return maybeRoam(performance.now(),true);
   },
   stopRoamTest(){if(testing){roamEnabled=false;interruptRoam();}},
-  prepareInputTest(){frozen=false;qaNoHover=true;hovered=false;stop();scheduler.enabled=false;controller=new window.NativeMotionController(manifest);drop=null;render(controller.snapshot());return stage.getBoundingClientRect().toJSON();},
+  prepareInputTest(){frozen=false;qaNoHover=true;hovered=false;stop();scheduler.enabled=false;controller=new window.NativeMotionController(manifest);drop=null;window.__bodyClickQA=null;render(controller.snapshot());return stage.getBoundingClientRect().toJSON();},
   async run(){
    if(!testing)throw new Error('Diagnostic mode requires --self-test');frozen=true;qaNoHover=true;clearHover();scheduler.enabled=false;
    const checks=[];const check=(name,passed,detail)=>{checks.push({name,passed,detail});if(!passed)throw new Error(name+': '+JSON.stringify(detail));};

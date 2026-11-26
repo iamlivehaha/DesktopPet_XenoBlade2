@@ -415,6 +415,11 @@ ipcMain.on('voice:panel-close',()=>{if(voicePanel&&!voicePanel.isDestroyed())voi
 const fromGame=event=>gamePanel&&!gamePanel.isDestroyed()&&event.sender===gamePanel.webContents;
 const qaOnly=event=>testing&&event.sender===gamePanel?.webContents;
 ipcMain.handle('game:read',()=>game.publicGame());
+ipcMain.handle('game:appearance',()=>{
+ if(testing||startupCheck)return {persona:'mythra',outfit:'default'};
+ const cfg=voice.load();
+ return {persona:cfg.persona==='pyra'?'pyra':'mythra',outfit:cfg.outfit==='new'?'new':'default'};
+});
 ipcMain.handle('game:battle-frames',()=>{
  const cfg=voice.load(),persona=cfg.persona==='pyra'?'pyra':'mythra',outfit=cfg.outfit==='new'?'new':'default';
  const withOutfit=(frames,key,limit=Infinity)=>{
@@ -426,11 +431,32 @@ ipcMain.handle('game:battle-frames',()=>{
  };
  const baseSlash=[...manifest.actions.idleSword.start.frames,...manifest.actions.idleSword.loop.frames,...manifest.actions.idleSword.end.frames]
    .filter(f=>/idle-sword-[0-8]\.png$/.test(f.asset));
- return {persona,outfit,run:withOutfit(manifest.actions.run.loop.frames,'run'),slash:withOutfit(baseSlash,'idleSword')};
+ const root=outfit==='new'?`assets/outfit-new/${persona}`:`assets/${persona}`;
+ const attacks={};
+ for(const [name,def] of Object.entries(manifest.battle?.attacks||{})){
+  attacks[name]={hitAt:def.hitAt,frames:def.frames.map(asset=>({asset:`${root}/${asset}`,ms:def.ms}))};
+ }
+ const ult=manifest.battle?.ultimate||{frames:[],ms:110,hitAt:5};
+ const ultimate={hitAt:ult.hitAt,frames:ult.frames.map(asset=>({asset:`assets/transition/${asset}`,ms:ult.ms}))};
+ return {persona,outfit,run:withOutfit(manifest.actions.run.loop.frames,'run'),slash:withOutfit(baseSlash,'idleSword'),attacks,ultimate};
 });
 ipcMain.handle('game:boss-defeated',event=>{
  if(!fromGame(event))throw new Error('Game panel required');
  return game.markBossDefeated();
+});
+ipcMain.handle('game:enemy-attack',(event,amount)=>{
+ if(!fromGame(event))throw new Error('Game panel required');
+ const damage=Math.max(1,Math.min(40,Math.round(Number(amount)||1)));
+ const stats=petState.applyEffect({hp:-damage,mood:-1});
+ broadcastVoice({type:'pet:state-changed',stats});
+ let aborted=null;
+ if(stats.hp<=0&&game.load().activeRun){
+  aborted=game.abortRun();
+  if(runTimer){clearTimeout(runTimer);runTimer=null;}
+  notifyGameChanged();updateTrayMenu();
+  broadcastVoice({type:'game:reward',say:'血量耗尽，被迫退出副本！'});
+ }
+ return {damage,stats,aborted};
 });
 ipcMain.handle('game:start-run',(event,id)=>{
  if(!fromGame(event))throw new Error('Game panel required');
@@ -560,6 +586,21 @@ app.whenReady().then(async()=>{
   await sleep(300+domEndFrames.reduce((n,f)=>n+f.ms,0)*(manifest.actions.drag.releaseTimeScale||1));
   const recovered=await win.webContents.executeJavaScript('window.motionQA.getState()');
   result.actualDOMDrag={held,released,regrabbed,recovered,passed:held.dragging&&held.action==='drag'&&released.phase==='end'&&regrabbed.dragging&&regrabbed.phase==='dynamic'&&recovered.action==='idle'};
+  const RANDOM_TOUCH_ACTIONS_LOCAL=['idleSmile','idleSpark','idleConfident','idleQuestion','idleTsundere','idleShy','cheer','idleStretch','music','lookAround'];
+  const clickAt=async(lx,ly)=>{
+   const r=await win.webContents.executeJavaScript('window.motionQA.prepareInputTest()');
+   const px=Math.round(r.x+lx/500*r.width),py=Math.round(r.y+ly/500*r.height);
+   win.webContents.sendInputEvent({type:'mouseMove',x:px,y:py});
+   win.webContents.sendInputEvent({type:'mouseDown',x:px,y:py,button:'left',clickCount:1,modifiers:['leftButtonDown']});
+   await sleep(60);
+   win.webContents.sendInputEvent({type:'mouseUp',x:px,y:py,button:'left',clickCount:1});
+   await sleep(80);
+   return win.webContents.executeJavaScript('window.motionQA.getState().bodyClick');
+  };
+  const headClick=await clickAt(250,100),chestClick=await clickAt(250,220),handClick=await clickAt(100,250),footClick=await clickAt(250,400);
+  const bodyClickPassed=headClick?.action==='cheer'&&chestClick?.action==='idleShy'
+   &&RANDOM_TOUCH_ACTIONS_LOCAL.includes(handClick?.action)&&footClick?.action==='headpat';
+  result.bodyClick={headClick,chestClick,handClick,footClick,passed:bodyClickPassed};
   await openFloating();petWindow.show();petWindow.focus();await waitReady(petWindow);
   const floatingResult=await petWindow.webContents.executeJavaScript('window.motionQA.run()');
   await petWindow.webContents.executeJavaScript('window.motionQA.show(0,"drag")');await sleep(70);
@@ -660,8 +701,12 @@ app.whenReady().then(async()=>{
   const outfitBattlePassed=outfitBattleFrames?.outfit==='new'
    &&(outfitBattleFrames.run?.[0]?.asset||'').includes('outfit-new/')
    &&(outfitBattleFrames.slash?.[0]?.asset||'').includes('outfit-new/')
+   &&['slash1','slash2','thrust'].every(k=>(outfitBattleFrames.attacks?.[k]?.frames?.[0]?.asset||'').includes('outfit-new/'))
+   &&/ult-slash-/.test(outfitBattleFrames.ultimate?.frames?.[0]?.asset||'')
    &&defaultBattleFrames?.outfit==='default'
-   &&!(defaultBattleFrames.run?.[0]?.asset||'').includes('outfit-new/');
+   &&!(defaultBattleFrames.run?.[0]?.asset||'').includes('outfit-new/')
+   &&!(defaultBattleFrames.attacks?.slash1?.frames?.[0]?.asset||'').includes('outfit-new/')
+   &&(defaultBattleFrames.attacks?.slash1?.frames?.[0]?.asset||'').includes('/mythra/');
   result.settingsPanel={initial,switched,switchedIdle,reopened,switchedOutfit,restoredOutfit,outfitBattleFrames,defaultBattleFrames,outfitBattlePassed,closedByButton,closedByEscape,routeBlocked,panelDraggable,beforeDrag,afterDrag,
    passed:initial.buttons.autoIdle.value==='开启'&&initial.buttons.roam.value==='关闭'&&initial.fits&&panelDraggable
     &&initial.appearance.includes('类动作')&&/^assets\/(outfit-new\/)?(mythra|pyra)\//.test(initial.portrait)
@@ -722,6 +767,16 @@ app.whenReady().then(async()=>{
    if(await gameWindow.webContents.executeJavaScript('Boolean(document.querySelector(\'button[data-action="start"]\'))'))break;
    await sleep(40);
   }
+  const gameTheme=await gameWindow.webContents.executeJavaScript(`(()=>({persona:document.documentElement.dataset.persona,outfit:document.documentElement.dataset.outfit}))()`).catch(()=>({}));
+  const gameThemePassed=gameTheme.persona==='mythra'&&gameTheme.outfit==='default';
+  const themeSwitch=await gameWindow.webContents.executeJavaScript(`(()=>{
+   window.__gamePanelQA.setAppearanceForQA('pyra','new');
+   const a={persona:document.documentElement.dataset.persona,outfit:document.documentElement.dataset.outfit};
+   window.__gamePanelQA.setAppearanceForQA('mythra','default');
+   const b={persona:document.documentElement.dataset.persona,outfit:document.documentElement.dataset.outfit};
+   return {a,b};})()`).catch(()=>({}));
+  const themeSwitchPassed=themeSwitch.a?.persona==='pyra'&&themeSwitch.a?.outfit==='new'
+   &&themeSwitch.b?.persona==='mythra'&&themeSwitch.b?.outfit==='default';
   const readGame=()=>gameWindow.webContents.executeJavaScript('window.gameHost.read()');
   const gameDom=()=>gameWindow.webContents.executeJavaScript(`(()=>({level:document.getElementById('hero-name').textContent,
    gold:document.getElementById('hero-gold').textContent,bag:document.getElementById('bag-count').textContent,
@@ -776,34 +831,62 @@ app.whenReady().then(async()=>{
    hpWidth:document.getElementById('enemy-hp-bar').style.width,hud:document.getElementById('battle-hud-text').textContent,
    progress:document.getElementById('battle-progress').style.width}))()`);
   const slashSeen=await gameWindow.webContents.executeJavaScript(`new Promise(resolve=>{
-   let seen=false,ticks=0;const timer=setInterval(()=>{
+   let seen=false,sources=new Set(),ticks=0;const timer=setInterval(()=>{
+    const img=document.getElementById('battle-actor-img');
     if(document.getElementById('battle-actor').classList.contains('slashing'))seen=true;
-    if(++ticks>30){clearInterval(timer);resolve(seen);}
-   },100);})`).catch(()=>false);
+    if(img?.getAttribute('src'))sources.add(img.getAttribute('src'));
+    if(++ticks>18){clearInterval(timer);resolve({seen,sources:[...sources]});}
+   },100);})`).catch(()=>({seen:false,sources:[]}));
+  const attackFramesSeen=(slashSeen.sources||[]).some(s=>/attack-(slash1|slash2|thrust)_/.test(s));
   const ultimateCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
-   window.__gamePanelQA?.fillUltimate();
-   await new Promise(r=>setTimeout(r,60));
-   const ready=!document.getElementById('ult-btn').disabled;
-   for(let i=0;i<30&&!document.getElementById('battle-actor').classList.contains('slashing');i++)await new Promise(r=>setTimeout(r,60));
+   const fill=()=>window.__gamePanelQA?.fillUltimate();
+   fill();
+   let ready=false;
+   for(let i=0;i<30;i++){
+    await new Promise(r=>setTimeout(r,50));
+    if(document.getElementById('ult-btn').disabled)fill();
+    if(!document.getElementById('ult-btn').disabled){ready=true;break;}
+   }
+   for(let i=0;i<20&&!document.getElementById('battle-actor').classList.contains('slashing');i++)await new Promise(r=>setTimeout(r,50));
    const beforeHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||100;
    document.getElementById('ult-btn').click();
    await new Promise(r=>setTimeout(r,90));
-   const allyVisible=!document.getElementById('battle-ally').hidden;
-   const dualSlash=document.getElementById('battle-actor').classList.contains('slashing')&&document.getElementById('battle-ally').classList.contains('slashing');
+   const fusedStage=document.getElementById('battle-stage').classList.contains('fused');
    const ultimateStage=document.getElementById('battle-stage').classList.contains('ultimate');
-   const allySrc=document.getElementById('battle-ally-img').getAttribute('src')||'';
+   const allyHidden=document.getElementById('battle-ally').hidden;
+   const actorSrc=document.getElementById('battle-actor-img').getAttribute('src')||'';
    await new Promise(r=>setTimeout(r,850));
    const afterHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||0;
-   return {ready,allyVisible,dualSlash,ultimateStage,allySrc,beforeHp,afterHp,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}));
-  const ultimatePassed=ultimateCheck.ready&&ultimateCheck.allyVisible&&ultimateCheck.dualSlash
-   &&ultimateCheck.ultimateStage&&/idle-sword-/.test(ultimateCheck.allySrc||'')
+   return {ready,fusedStage,ultimateStage,allyHidden,actorSrc,beforeHp,afterHp,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}));
+  const ultimatePassed=ultimateCheck.ready&&ultimateCheck.fusedStage&&ultimateCheck.ultimateStage
+   &&ultimateCheck.allyHidden&&/ult-slash-/.test(ultimateCheck.actorSrc||'')
    &&ultimateCheck.afterHp<ultimateCheck.beforeHp;
+  const enemyCheck=await gameWindow.webContents.executeJavaScript(`new Promise(resolve=>{
+   let counter=false,hurt=false,heroDmg='',ticks=0;const timer=setInterval(()=>{
+    if(document.getElementById('enemy-body').classList.contains('counter'))counter=true;
+    if(document.getElementById('battle-actor').classList.contains('hurt'))hurt=true;
+    const d=document.getElementById('hero-damage').textContent;if(d)heroDmg=d;
+    if(++ticks>80){clearInterval(timer);resolve({counter,hurt,heroDmg,name:document.getElementById('enemy-name').textContent,
+      counterCount:window.__gamePanelQA?.counterCount||0,lastHeroDamage:window.__gamePanelQA?.lastHeroDamage||0});}
+   },30);})`).catch(()=>({counter:false,hurt:false,heroDmg:'',name:'',counterCount:0,lastHeroDamage:0}));
+  const enemyLevelOk=/Lv\.\d+/.test(enemyCheck.name||'');
+  const enemyAttackPassed=(enemyCheck.counterCount>0||enemyCheck.counter||enemyCheck.hurt)
+   &&/^-\d+$/.test(enemyCheck.heroDmg||'')&&enemyCheck.lastHeroDamage>0;
+  await gameWindow.webContents.executeJavaScript('window.gameHost.reportBossDefeated()').catch(()=>{});
+  const attackSets=[];
+  for(const p of ['mythra','pyra'])for(const o of ['default','new']){
+   const root=o==='new'?`assets/outfit-new/${p}`:`assets/${p}`;
+   const names=['attack-slash1_01.png','attack-slash1_08.png','attack-slash2_01.png','attack-slash2_08.png','attack-thrust_01.png','attack-thrust_08.png'];
+   attackSets.push({persona:p,outfit:o,ok:names.every(n=>fs.existsSync(path.join(__dirname,root,n)))});
+  }
+  const attackSetsPassed=attackSets.length===4&&attackSets.every(s=>s.ok);
   const battleData=startedGame.activeRun?.battle;
+  const enemyStatsOk=(battleData?.enemies||[]).length>0&&(battleData.enemies||[]).every(e=>Number(e.level)>0&&Number(e.atk)>0);
   const monsterIcons=await gameWindow.webContents.executeJavaScript(`[...new Set(${JSON.stringify((battleData?.enemies||[]).map(e=>e.icon))})]`);
   const monsterIconsOk=monsterIcons.length>0;
   const battleValid=battleView.visible&&battleView.enemyVisible&&battleView.enemyName.length>0
    &&/monster-icons\//.test(battleView.enemyIcon||'')
-   &&/new-run-|idle-sword-/.test(battleView.actor||'')&&battleView.slashArc
+   &&/new-run-|idle-sword-|attack-(slash1|slash2|thrust)_/.test(battleView.actor||'')&&battleView.slashArc
    &&battleData.enemies.length>0
    &&battleData?.enemies?.length===3&&battleData.enemies[0].maxHp>startedGame.atk
    &&parseFloat(battleView.hpWidth)<100&&battleView.hud.includes('/3')
@@ -813,14 +896,13 @@ app.whenReady().then(async()=>{
   const cycleState=await gameWindow.webContents.executeJavaScript('window.gameHost.setCycle(true,"dungeon-1")');
   await gameWindow.webContents.executeJavaScript('window.gameHost.setCycle(false)');
   const runCostCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   await window.gameHost.setAutoUse(false);
+   const active=(await window.gameHost.read()).activeRun;
    const before=await window.gameHost.getPetState();
    const cost=(await window.gameHost.read()).runCost;
-   await window.gameHost.setAutoUse(true,{mood:0,energy:0,hp:0});
-   await window.gameHost.reportBossDefeated();
-   await window.gameHost.forceComplete();
+   if(active){await window.gameHost.reportBossDefeated();await window.gameHost.forceComplete();}
    const after=await window.gameHost.getPetState();
-   await window.gameHost.setAutoUse(false);
-   return {before,after,cost};})()`).catch(e=>({error:String(e)}));
+   return {before,after,cost,active:Boolean(active)};})()`).catch(e=>({error:String(e)}));
   await sleep(180);
   const battleClosed=await gameWindow.webContents.executeJavaScript(`document.getElementById('battle-stage').hidden`);
   const completedGame=await readGame(),completedDom=await gameDom();
@@ -891,6 +973,11 @@ app.whenReady().then(async()=>{
    tiers:[...new Set(g.shop.filter(i=>i.kind==='equipment').map(i=>i.tier))].length,
    rareAbove:g.shop.filter(i=>['rare','epic','legendary'].includes(i.rarity)).length,
    maxRarity:g.shopMaxRarity}))})()`);
+  const newGoods=await gameWindow.webContents.executeJavaScript(`window.gameHost.read().then(g=>g.shop.filter(i=>i.icon).map(i=>({uid:i.uid,rarity:i.rarity,icon:i.icon,price:i.price,effect:i.effect})))`);
+  const newGoodsPassed=newGoods.length===7&&newGoods.every(i=>i.icon&&i.price>0&&Object.values(i.effect).some(v=>v>0))
+   &&['common','uncommon','rare','epic','legendary'].every(r=>newGoods.some(i=>i.rarity===r))
+   &&newGoods.find(i=>i.uid==='potion-eternal').effect.hp>newGoods.find(i=>i.uid==='potion-mint').effect.hp;
+  const newGoodsIconsOk=newGoods.every(i=>fs.existsSync(path.join(__dirname,'assets/item-icons',i.icon+'.png')));
   const useResult=await gameWindow.webContents.executeJavaScript(`(async()=>{
    const a=await window.gameHost.buyStack('potion-tiny',3);
    const before=await window.gameHost.getPetState();
@@ -900,8 +987,8 @@ app.whenReady().then(async()=>{
    return {name:a.item.name,before,after:used.stats,initialCount:a.item.count,
     remainingCount:g.inventory.find(i=>i.uid===a.item.uid)?.count??0,
     remaining:used.remaining,goldBefore,goldAfter:g.gold};})()`).catch(e=>({error:String(e)}));
-  const consumablePassed=shopCounts.total===126&&shopCounts.equipment===120&&shopCounts.consumables===6
-   &&shopCounts.tiers===20&&shopCounts.rareAbove===0&&shopCounts.maxRarity==='uncommon'
+  const consumablePassed=shopCounts.total===133&&shopCounts.equipment===120&&shopCounts.consumables===13
+   &&shopCounts.tiers===20&&shopCounts.rareAbove===4&&shopCounts.maxRarity==='uncommon'
    &&useResult.after.energy>=useResult.before.energy
    &&useResult.initialCount>=3&&useResult.remainingCount===useResult.initialCount-1
    &&useResult.remaining===useResult.initialCount-1&&useResult.goldAfter===useResult.goldBefore;
@@ -976,6 +1063,15 @@ app.whenReady().then(async()=>{
   const middleShows=middleOpened?await gamePanel.webContents.executeJavaScript(`Boolean(document.querySelector('.pet-status')&&document.getElementById('hero-name')?.textContent.includes('Lv.'))`):false;
   const resumedBattle=middleOpened?await gamePanel.webContents.executeJavaScript(`(()=>({visible:!document.getElementById('battle-stage').hidden,hud:document.getElementById('battle-hud-text').textContent}))()`):{visible:false,hud:''};
   const resumePassed=Boolean(resumeStart.id)&&resumedBattle.visible&&resumedBattle.hud.includes('/3');
+  const koCheck=middleOpened?await gamePanel.webContents.executeJavaScript(`(async()=>{
+   if(!(await window.gameHost.read()).activeRun)await window.gameHost.startRun('dungeon-1');
+   const before=Boolean((await window.gameHost.read()).activeRun);
+   let res=null;
+   for(let i=0;i<12;i++){res=await window.gameHost.enemyAttack(40);if(res?.aborted)break;}
+   await new Promise(r=>setTimeout(r,120));
+   const after=Boolean((await window.gameHost.read()).activeRun);
+   return {before,after,aborted:Boolean(res?.aborted),hp:res?.stats?.hp,hidden:document.getElementById('battle-stage').hidden};})()`).catch(e=>({error:String(e)})):null;
+  const koPassed=Boolean(koCheck?.before&&!koCheck.after&&koCheck.aborted&&koCheck.hp===0&&koCheck.hidden);
   if(gamePanel&&!gamePanel.isDestroyed())await gamePanel.webContents.executeJavaScript('window.gameHost.close()');await sleep(150);
   const voiceWindow=await createVoicePanel();
   for(let i=0;i<60;i++){if(await voiceWindow.webContents.executeJavaScript('Boolean(document.querySelector("header"))'))break;await sleep(40);}
@@ -991,11 +1087,11 @@ app.whenReady().then(async()=>{
   await voiceWindow.webContents.executeJavaScript('window.voiceHost.close()');await sleep(120);
   result.panels={middleOpened,middleShows,voiceDraggable,gameDraggable,passed:middleOpened&&middleShows&&voiceDraggable&&gameDraggable};
   const runUpkeepPassed=runCostCheck.before&&runCostCheck.after
-   &&runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
-   &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
-   &&runCostCheck.after.hp===Math.max(0,runCostCheck.before.hp-runCostCheck.cost.hp);
-  result.game={initialGame,initialGameDom,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,cycleState,battleView,battleValid,slashSeen,ultimateCheck,ultimatePassed,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,useResult,consumablePassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
-   passed:initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
+   &&(!runCostCheck.active||runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
+    &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
+    &&runCostCheck.after.hp<=runCostCheck.before.hp);
+  result.game={initialGame,initialGameDom,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
+   passed:gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
     &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
     &&completedDom.feedback.includes('副本')&&dropPassed
@@ -1007,10 +1103,10 @@ app.whenReady().then(async()=>{
     &&initialGameDom.brokenThumbs===0&&equippedDom.brokenThumbs===0
     &&initialGameDom.status.every(v=>v!=='—')
    &&charPanelCheck.exists&&charPanelCheck.rows.some(r=>r.includes('攻击力'))&&charPanelCheck.rows.some(r=>r.includes('幸运值'))&&gameDraggable
-    &&battleValid&&slashSeen&&ultimatePassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
+    &&battleValid&&slashSeen.seen&&attackFramesSeen&&enemyLevelOk&&enemyAttackPassed&&enemyStatsOk&&ultimatePassed&&attackSetsPassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
     &&cycleButtonExists&&cycleState.cycle.enabled===true&&cycleState.cycle.id==='dungeon-1'
-    &&consumablePassed&&fusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&leveledGame.level>1};
-  result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed);
+    &&consumablePassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};
+  result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&result.bodyClick.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed);
   fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));app.exit(result.success?0:1);
  }catch(error){fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify({success:false,error:String(error),errors},null,2));console.error(error);app.exit(1);}
 }).catch(error=>{fs.writeFileSync(path.join(app.getPath('userData'),'startup-error.log'),String(error.stack||error));if(!testing&&!startupCheck)dialog.showErrorBox('光桌宠无法启动','启动失败，详情已写入用户数据目录的 startup-error.log。');app.exit(1);});

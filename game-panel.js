@@ -6,13 +6,34 @@ const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const rarityTag=r=>`<span class="rarity-label r-${escapeHtml(r)}">${escapeHtml(state?.rarities?.[r]?.name||r)}</span>`;
 const thumb=it=>{
  const kind=it?.kind||'equipment',slot=it?.slot||'weapon',rarity=it?.rarity||'common';
- const src=kind==='equipment'?`assets/item-icons/${slot}-${rarity}.png`:`assets/item-icons/${kind}-${rarity}.png`;
+ const src=it?.icon?`assets/item-icons/${it.icon}.png`:kind==='equipment'?`assets/item-icons/${slot}-${rarity}.png`:`assets/item-icons/${kind}-${rarity}.png`;
  return `<span class="item-thumb r-${escapeHtml(rarity)}${it?'':' empty'}"><img src="${src}" alt=""></span>`;
 };
 const effectText=eff=>Object.entries(eff||{}).filter(([,v])=>v).map(([k,v])=>`${{satiety:'饱食',mood:'心情',energy:'精力',hp:'血量'}[k]||k} +${v}`).join(' · ');
 const statsText=it=>['atk:'+it.atk,'def:'+it.def,'luck:'+it.luck].filter(x=>!x.endsWith(':0')).map(x=>({atk:'攻击 +',def:'防御 +',luck:'幸运 +'})[x.split(':')[0]]+x.split(':')[1]).join(' · ')||'无属性加成';
 const fusionFee=tier=>Math.max(10,Math.round(20*Math.pow(1.22,tier)/5)*5);
 function setNotice(text){notice=text;$('game-feedback').textContent=text;}
+let appearance={persona:'mythra',outfit:'default'};
+function applyAppearance(next){
+ appearance={persona:next?.persona==='pyra'?'pyra':'mythra',outfit:next?.outfit==='new'?'new':'default'};
+ document.documentElement.dataset.persona=appearance.persona;
+ document.documentElement.dataset.outfit=appearance.outfit;
+}
+function refreshAppearance(){
+ window.gameHost.getAppearance().then(async a=>{
+  const changed=a?.persona!==appearance.persona||a?.outfit!==appearance.outfit;
+  applyAppearance(a);
+  if(changed){
+   battleFrames=await window.gameHost.getBattleFrames().catch(()=>null);
+   if(battle&&battleFrames){
+    const f=(battleFrames.slash||battleFrames.run||[])[battle.frame%Math.max(1,(battleFrames.slash||battleFrames.run||[]).length)];
+    if(f)$('battle-actor-img').src=personaAsset(f.asset);
+    $('battle-ally').hidden=true;
+   }
+  }
+  paint();
+ }).catch(()=>{});
+}
 let battle=null,battleFrames=null,battleStartingId=null;
 const ULT_MAX=100,ULT_PER_HIT=14,ULT_BOSS_BONUS=10;
 const personaAsset=a=>String(a||'').replace('/mythra/',`/${battleFrames?.persona||'mythra'}/`);
@@ -20,11 +41,35 @@ function stopBattle(startingId=null){
  if(battle){clearTimeout(battle.timer);clearTimeout(battle.encounter);clearInterval(battle.progressTimer);battle=null;}
  battleStartingId=startingId;
  $('battle-stage').hidden=true;$('battle-enemy').hidden=true;
- $('battle-actor').classList.remove('slashing');$('battle-stage').classList.remove('slashing','ultimate');
+ $('battle-actor').classList.remove('slashing','hurt');$('enemy-body').classList.remove('counter');$('battle-stage').classList.remove('slashing','ultimate','fused');
  $('battle-ally').hidden=true;$('battle-ally').classList.remove('slashing');$('ult-bar').hidden=true;
 }
 function showDamage(value,ult=false){
  const el=$('battle-damage');el.textContent='-'+value;el.classList.remove('show','ult');if(ult)el.classList.add('ult');void el.offsetWidth;el.classList.add('show');
+}
+function showHeroDamage(value){
+ const el=$('hero-damage');if(!el)return;
+ el.textContent='-'+value;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
+}
+function enemyCounter(enemy){
+ if(!battle||battle.mode!=='slash'||enemy.hp<=0)return;
+ const body=$('enemy-body'),actor=$('battle-actor');
+ body.classList.remove('counter');void body.offsetWidth;body.classList.add('counter');
+ actor.classList.remove('hurt');void actor.offsetWidth;actor.classList.add('hurt');
+ battle.timer=setTimeout(()=>{
+  body.classList.remove('counter');actor.classList.remove('hurt');
+  if(!battle||battle.mode!=='slash'||enemy.hp<=0)return;
+  const base=enemy.atk||6;
+  const damage=Math.max(1,Math.round(base*(0.7+Math.random()*0.6)));
+  window.__gamePanelQA=window.__gamePanelQA||{};
+  window.__gamePanelQA.counterCount=(window.__gamePanelQA.counterCount||0)+1;
+  window.__gamePanelQA.lastHeroDamage=damage;
+  window.gameHost.enemyAttack(damage).then(res=>{
+   showHeroDamage(res?.damage||damage);
+   if(res?.aborted){stopBattle();setNotice('血量耗尽，已退出副本。');return;}
+   battle.timer=setTimeout(()=>{if(battle&&battle.mode==='slash'&&enemy.hp>0)slashOnce(enemy);},420);
+  }).catch(()=>{});
+ },260);
 }
 function updateUlt(){
  if(!battle)return;
@@ -42,19 +87,23 @@ function runFrames(){
 }
 function slashOnce(enemy){
  if(!battle||battle.mode!=='slash')return;
- const frames=battleFrames?.slash||[];
+ const attacks=battleFrames?.attacks||{},names=Object.keys(attacks);
+ const attack=names.length?attacks[names[battle.slashIndex%names.length]]:null;
+ const frames=attack?.frames||battleFrames?.slash||[];
  if(!frames.length){battle.mode='run';runFrames();scheduleEncounter(1200);return;}
  const actor=$('battle-actor'),stage=$('battle-stage');
  actor.classList.remove('slashing');stage.classList.remove('slashing');
  void actor.offsetWidth;
  actor.classList.add('slashing');stage.classList.add('slashing');
  let index=0;
- const hitAt=Math.floor(frames.length*0.5);
+ const hitAt=attack?.hitAt??Math.floor(frames.length*0.5);
  const step=()=>{
   if(!battle||battle.mode!=='slash'||index>=frames.length){
    actor.classList.remove('slashing');stage.classList.remove('slashing');
    if(battle&&battle.mode==='slash'){
+    battle.slashIndex++;
     if(enemy.hp<=0)killEnemy(enemy);
+    else if(battle.slashIndex%2===0)battle.timer=setTimeout(()=>enemyCounter(enemy),220);
     else{battle.timer=setTimeout(()=>slashOnce(enemy),160);}
    }
    return;
@@ -73,8 +122,8 @@ function slashOnce(enemy){
 }
 function killEnemy(enemy){
  if(!battle)return;
- const boss=Boolean(enemy.isBoss);battle.index++;battle.slashIndex=0;
- $('battle-actor').classList.remove('slashing');$('battle-stage').classList.remove('slashing','ultimate');$('battle-ally').hidden=true;
+ const boss=Boolean(enemy.isBoss);battle.index++;
+ $('battle-actor').classList.remove('slashing','hurt');$('enemy-body').classList.remove('counter');$('battle-stage').classList.remove('slashing','ultimate','fused');$('battle-ally').hidden=true;
  $('battle-enemy').hidden=true;
  if(boss)window.gameHost.reportBossDefeated().catch(()=>{});
  const dungeon=state?.dungeons?.find(d=>d.id===battle.id);
@@ -89,9 +138,9 @@ function scheduleEncounter(ms){
   const enemy=battle.enemies[battle.index];
   $('battle-enemy').hidden=false;
   $('enemy-body').classList.toggle('boss',Boolean(enemy.isBoss));
-  $('enemy-name').textContent=enemy.name+(enemy.isBoss?' · BOSS':'');
+  $('enemy-name').textContent=`Lv.${enemy.level||1} ${enemy.name}`+(enemy.isBoss?' · BOSS':'');
   $('enemy-img').src=`assets/monster-icons/${enemy.icon||'slime'}.png`;
-  updateHp(enemy);battle.currentEnemy=enemy;battle.mode='slash';battle.slashIndex=0;slashOnce(enemy);
+  updateHp(enemy);battle.currentEnemy=enemy;battle.mode='slash';slashOnce(enemy);
  },ms);
 }
 async function startBattle(game){
@@ -104,7 +153,7 @@ async function startBattle(game){
  battle={...config,id:game.activeRun.id,mode:'run',frame:0,slashIndex:0,charge:0,ultimate:false,currentEnemy:null,
   start:Date.now(),end:game.activeRun.endsAt,timer:null,encounter:null,progressTimer:null};
  $('battle-stage').hidden=false;$('battle-enemy').hidden=true;$('battle-ally').hidden=true;
- $('battle-stage').classList.remove('ultimate');$('ult-bar').hidden=false;updateUlt();
+ $('battle-stage').classList.remove('ultimate','fused');$('ult-bar').hidden=false;updateUlt();
  const dungeon=state?.dungeons?.find(d=>d.id===battle.id);
  $('battle-hud-text').textContent=`${dungeon?.name||'副本'} · 0/${config.enemies.length}`;
  runFrames();scheduleEncounter(1200);
@@ -120,31 +169,34 @@ function castUltimate(){
  if(!enemy)return;
  battle.ultimate=true;battle.charge=0;updateUlt();
  battle.mode='ultimate';clearTimeout(battle.timer);clearTimeout(battle.encounter);
- const frames=battleFrames?.slash||[],actor=$('battle-actor'),ally=$('battle-ally'),stage=$('battle-stage');
+ const ult=battleFrames?.ultimate,fused=Boolean(ult?.frames?.length);
+ const frames=fused?ult.frames:(battleFrames?.slash||[]);
+ const actor=$('battle-actor'),ally=$('battle-ally'),stage=$('battle-stage');
  const other=battleFrames?.persona==='pyra'?'mythra':'pyra';
- ally.hidden=false;
- actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate');
+ ally.hidden=fused;
+ actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate','fused');
  void actor.offsetWidth;
- actor.classList.add('slashing');ally.classList.add('slashing');stage.classList.add('slashing','ultimate');
- let index=0;const hitAt=Math.floor(Math.max(1,frames.length)*0.5);
+ actor.classList.add('slashing');stage.classList.add('slashing','ultimate');
+ if(fused)stage.classList.add('fused');
+ let index=0;const hitAt=ult?.hitAt??Math.floor(Math.max(1,frames.length)*0.5);
  const step=()=>{
   if(!battle||battle.mode!=='ultimate'||index>=frames.length){
-   actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate');ally.hidden=true;
+   actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate','fused');ally.hidden=true;
    if(battle&&battle.mode==='ultimate'){
     battle.ultimate=false;battle.mode='run';
     if(enemy.hp<=0)killEnemy(enemy);else battle.timer=setTimeout(()=>slashOnce(enemy),220);
    }
    return;
   }
-  const f=frames[index]||{asset:'assets/mythra/idle-sword-8.png',ms:130};
-  $('battle-actor-img').src=personaAsset(f.asset);
-  $('battle-ally-img').src=String(f.asset).replace('/mythra/',`/${other}/`);
+  const f=frames[index]||{asset:'assets/transition/ult-slash-0.png',ms:110};
+  $('battle-actor-img').src=fused?f.asset:personaAsset(f.asset);
+  if(!fused)$('battle-ally-img').src=String(f.asset).replace('/mythra/',`/${other}/`);
   if(index===hitAt){
    const damage=Math.max(1,Math.round(battle.atk*(4+Math.random()*1.5)));
    enemy.hp=Math.max(0,enemy.hp-damage);updateHp(enemy);showDamage(damage,true);
    const body=$('enemy-body');body.classList.add('hit');setTimeout(()=>body.classList.remove('hit'),220);
   }
-  index++;battle.timer=setTimeout(step,f.ms||130);
+  index++;battle.timer=setTimeout(step,f.ms||110);
  };
  step();
 }
@@ -437,7 +489,7 @@ for(const id of ['item-modal','fuse-modal','fuse-result-modal']){
 $('close').addEventListener('click',()=>window.gameHost.close());
 window.gameHost.onChange(next=>{state=next;fusionSelection=fusionSelection.filter(uid=>state?.inventory?.some(i=>i.uid===uid)).slice(0,2);if(!fusionSelection.length)fusionGroup=null;if(selectedItem&&!state?.inventory?.some(i=>i.uid===selectedItem)){selectedItem=null;detailOpen=false;}if(next?.activeRun){if(battle?.id!==next.activeRun.id)startBattle(next);}else if(battle||battleStartingId)stopBattle();paint();});
 window.gameHost.onEvent(value=>{
- if(value.type==='outfit-change'||value.type==='persona-change')battleFrames=null;
+ if(value.type==='outfit-change'||value.type==='persona-change')refreshAppearance();
  if(value.type==='game:reward'){stopBattle();setNotice(value.say||'副本结算完成！');}
  if(value.type==='game:level-up')setNotice(value.say||'等级提升了！');
 });
@@ -451,8 +503,10 @@ function paintStats(st){
 }
 window.gameHost.onPetState(next=>{pendingPetState=next;paintStats(next);if(currentTab==='inventory')renderInventory();});
 window.gameHost.getPetState().then(next=>{pendingPetState=next;paintStats(next);if(currentTab==='inventory')renderInventory();}).catch(()=>{});
+refreshAppearance();
 window.gameHost.read().then(next=>{state=next;if(next?.activeRun)startBattle(next);paint();}).catch(()=>setNotice('读取冒险数据失败，请重新打开。'));
-window.__gamePanelQA={fillUltimate:()=>{if(battle){battle.charge=ULT_MAX;updateUlt();}}};
+window.__gamePanelQA=Object.assign(window.__gamePanelQA||{},{fillUltimate:()=>{if(battle){battle.charge=ULT_MAX;updateUlt();}},
+ setAppearanceForQA:(persona,outfit)=>{applyAppearance({persona,outfit});battleFrames=null;if(battle){const src=$('battle-actor-img').src;paint();return src;}paint();return '';}});
 const header=document.querySelector('header');let dragging=false;
 header.addEventListener('mousedown',e=>{
  if(e.button!==0||e.target.closest('button'))return;

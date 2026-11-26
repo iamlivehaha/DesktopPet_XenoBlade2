@@ -64,6 +64,13 @@ const CONSUMABLES = [
   { uid: 'fun-ball', name: '弹力绒球', kind: 'fun', rarity: 'common', levelReq: 1, price: 10, effect: { mood: 18, energy: -4 } },
   { uid: 'fun-book', name: '游记绘本', kind: 'fun', rarity: 'uncommon', levelReq: 21, price: 45, effect: { mood: 26, energy: -2 } },
   { uid: 'fun-crown', name: '庆典礼冠', kind: 'fun', rarity: 'epic', levelReq: 91, price: 160, effect: { mood: 48, energy: 6 } },
+  { uid: 'food-honey', name: '蜜糖松饼', kind: 'food', rarity: 'common', levelReq: 1, price: 18, icon: 'food-honey', effect: { satiety: 26, mood: 6 } },
+  { uid: 'food-soup', name: '暖心浓汤', kind: 'food', rarity: 'uncommon', levelReq: 16, price: 48, icon: 'food-soup', effect: { satiety: 34, hp: 18 } },
+  { uid: 'food-ambrosia', name: '神赐盛宴', kind: 'food', rarity: 'legendary', levelReq: 121, price: 480, icon: 'food-ambrosia', effect: { satiety: 90, mood: 55, energy: 35, hp: 45 } },
+  { uid: 'potion-mint', name: '薄荷清露', kind: 'potion', rarity: 'common', levelReq: 1, price: 20, icon: 'potion-mint', effect: { hp: 22, mood: 5 } },
+  { uid: 'potion-ember', name: '炽焰药剂', kind: 'potion', rarity: 'rare', levelReq: 46, price: 120, icon: 'potion-ember', effect: { energy: 62, hp: 54 } },
+  { uid: 'potion-eternal', name: '永恒灵药', kind: 'potion', rarity: 'legendary', levelReq: 141, price: 560, icon: 'potion-eternal', effect: { energy: 100, hp: 96, mood: 30, satiety: 20 } },
+  { uid: 'fun-orbit', name: '星轨仪', kind: 'fun', rarity: 'epic', levelReq: 96, price: 300, icon: 'fun-orbit', effect: { mood: 62, energy: 18 } },
 ];
 const FUSION_RULES = {
   common: { chance: 0.55, to: 'uncommon' },
@@ -175,7 +182,7 @@ const SHOP_MAX_RARITY = 'uncommon';
 const isShopRarity = rarity => RARITY_ORDER.indexOf(rarity) <= RARITY_ORDER.indexOf(SHOP_MAX_RARITY);
 function shopItems() {
   const items = [];
-  for (const c of CONSUMABLES) if (isShopRarity(c.rarity)) items.push({ ...c, kind: c.kind, effect: { ...c.effect } });
+  for (const c of CONSUMABLES) if (c.icon || isShopRarity(c.rarity)) items.push({ ...c, kind: c.kind, effect: { ...c.effect } });
   for (const d of DUNGEONS) {
     for (let r = 0; r < RARITY_ORDER.length; r++) {
       const rarity = RARITY_ORDER[r];
@@ -292,10 +299,12 @@ function startRun(id) {
   const enemies = [];
   for (let i = 0; i < count; i++) {
     const isBoss = i === count - 1;
+    const level = d.minLevel + i;
     const maxHp = Math.round((atk * 2.2 + 18 + tier * 14) * (isBoss ? 3.2 : 1));
+    const atkPower = Math.max(2, Math.round((6 + d.minLevel * 0.8 + tier * 2) * (isBoss ? 1.5 : 1)));
     enemies.push({ name: isBoss ? BOSS_NAMES[tier % BOSS_NAMES.length] : MONSTERS[(tier + i) % MONSTERS.length].name,
       icon: isBoss ? BOSS_ICONS[tier % BOSS_ICONS.length] : MONSTERS[(tier + i) % MONSTERS.length].icon,
-      maxHp, hp: maxHp, isBoss });
+      level, atk: atkPower, maxHp, hp: maxHp, isBoss });
   }
   s.activeRun = { id, startedAt: Date.now(), endsAt: Date.now() + d.duration,
     battle: { enemies, index: 0, atk, hits: 0, bossDefeated: false } };
@@ -454,8 +463,18 @@ function markBossDefeated() {
   save();
   return true;
 }
+function abortRun() {
+  const s = load();
+  if (!s.activeRun) return null;
+  const d = DUNGEONS.find(x => x.id === s.activeRun.id);
+  const name = d?.name || s.activeRun.id;
+  s.activeRun = null;
+  s.cycle = { ...s.cycle, enabled: false };
+  save();
+  return { name, game: publicGame() };
+}
 module.exports = {
   RARITIES, RARITY_ORDER, SLOTS, ITEM_KINDS, CONSUMABLES, DUNGEONS, MAX_BAG, BAG_PER_PAGE,
   expToNext, powerOf, atkOf, statsOf, load, save, publicGame, shopItems,
-  grantExp, grantGold, setCycle, setAutoUse, consumeAutoItems, expandBag, startRun, completeRun, buyItem, sellItem, consumeItem, collectDrop, qaGrantDrop, fuseItems, equipItem, unequipItem, markBossDefeated, resetForQA,
+  grantExp, grantGold, setCycle, setAutoUse, consumeAutoItems, expandBag, startRun, completeRun, abortRun, buyItem, sellItem, consumeItem, collectDrop, qaGrantDrop, fuseItems, equipItem, unequipItem, markBossDefeated, resetForQA,
 };
