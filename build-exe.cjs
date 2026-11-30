@@ -37,7 +37,7 @@ function makeUpdateZip(appDir,outDir){
     $stage=Join-Path $env:TEMP 'mythra-update-stage'
     if(Test-Path $stage){Remove-Item -Recurse -Force $stage}
     New-Item -ItemType Directory -Path $stage | Out-Null
-    Get-ChildItem -LiteralPath $src | Where-Object { $_.Name -notin @('.github','.gitignore','build-exe.cjs','package-lock.json') } | ForEach-Object {
+    Get-ChildItem -LiteralPath $src | Where-Object { $_.Name -notin @('.github','.gitignore','build-exe.cjs','package-lock.json','assets') } | ForEach-Object {
       Copy-Item -LiteralPath $_.FullName -Destination $stage -Recurse
     }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath '${q(zipFile)}' -Force

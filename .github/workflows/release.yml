@@ -56,7 +56,7 @@ jobs:
           - Supports in-app hot update from GitHub Releases
 
           Download `MythraDesktopPet-<tag>-win32-x64.zip`, extract the whole folder and run `MythraDesktopPet.exe`.
-          The packaged app checks GitHub Releases on startup and downloads hot updates automatically.
+          The packaged app checks GitHub Releases on startup and applies small hot updates (code and configuration) automatically; art/audio asset changes require a full package download.
           '@ | Out-File -FilePath release-notes.md -Encoding utf8
           $updateAsset = Get-ChildItem -Path dist -Filter 'mythra-update-*.zip' | Select-Object -First 1
           $assets = @($env:RELEASE_ASSET, $updateAsset.FullName, 'dist/update-manifest.json')

@@ -79,7 +79,7 @@ async function prepare(info,userDataDir){
 }
 function copyTree(src,dest){
   for(const name of fs.readdirSync(src)){
-    if(BINARY_FILE.test(name))continue;
+    if(BINARY_FILE.test(name)||name==='assets')continue;
     const s=path.join(src,name),d=path.join(dest,name),stat=fs.statSync(s);
     if(stat.isDirectory())copyTree(s,d);
     else{fs.mkdirSync(path.dirname(d),{recursive:true});fs.copyFileSync(s,d);}
