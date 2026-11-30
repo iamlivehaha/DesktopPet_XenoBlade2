@@ -909,8 +909,8 @@
             "ms": 140
           },
           {
-            "asset": "assets/mythra/headpat-C1.png",
-            "ms": 110
+            "asset": "assets/mythra/new-run-stop.png",
+            "ms": 150
           }
         ]
       },
@@ -9006,6 +9006,50 @@
         480
       ],
       "realDrawing": true
+    },
+    {
+      "name": "new-run-stop-mythra",
+      "file": "assets/mythra/new-run-stop.png",
+      "sha256": "9be542a94024698d7652ec196d5482b77385d09edf4d2627eb9aaf926f72c6db",
+      "sheetSHA256": "9be542a94024698d7652ec196d5482b77385d09edf4d2627eb9aaf926f72c6db",
+      "registeredRoot": [
+        250,
+        480
+      ],
+      "realDrawing": true
+    },
+    {
+      "name": "new-run-stop-pyra",
+      "file": "assets/pyra/new-run-stop.png",
+      "sha256": "05d0a9aba6cec265b4556107c7b67b769fa5abad5974924a49a5b0679ae2c34e",
+      "sheetSHA256": "9be542a94024698d7652ec196d5482b77385d09edf4d2627eb9aaf926f72c6db",
+      "registeredRoot": [
+        250,
+        480
+      ],
+      "realDrawing": true
+    },
+    {
+      "name": "new-run-stop-mythra-new",
+      "file": "assets/outfit-new/mythra/new-run-stop.png",
+      "sha256": "7b085854b1bc5807b61957956bdc4220910bcd6225d0d9e789e14896e9110f28",
+      "sheetSHA256": "9be542a94024698d7652ec196d5482b77385d09edf4d2627eb9aaf926f72c6db",
+      "registeredRoot": [
+        250,
+        480
+      ],
+      "realDrawing": true
+    },
+    {
+      "name": "new-run-stop-pyra-new",
+      "file": "assets/outfit-new/pyra/new-run-stop.png",
+      "sha256": "ef339d339f22c2164a1ed11ef2c545e4cdee119b75c986210f511a29e1e70f44",
+      "sheetSHA256": "9be542a94024698d7652ec196d5482b77385d09edf4d2627eb9aaf926f72c6db",
+      "registeredRoot": [
+        250,
+        480
+      ],
+      "realDrawing": true
     }
   ],
   "nativeTimeline": [
@@ -10223,7 +10267,8 @@
           "assets/outfit-new/mythra/new-run-2.png",
           "assets/outfit-new/mythra/new-run-3.png",
           "assets/outfit-new/mythra/new-run-4.png",
-          "assets/outfit-new/mythra/new-run-5.png"
+          "assets/outfit-new/mythra/new-run-5.png",
+          "assets/outfit-new/mythra/new-run-stop.png"
         ],
         "idleStretch": [
           "assets/outfit-new/mythra/new-stretch-0.png",
@@ -10326,7 +10371,9 @@
         "assets/mythra/drag-30.png": "assets/outfit-new/mythra/drag-0.png",
         "assets/mythra/drag-31.png": "assets/outfit-new/mythra/drag-1.png",
         "assets/mythra/drag-32.png": "assets/outfit-new/mythra/drag-2.png",
-        "assets/mythra/drag-33.png": "assets/outfit-new/mythra/drag-3.png"
+        "assets/mythra/drag-33.png": "assets/outfit-new/mythra/drag-3.png",
+        "assets/mythra/new-run-stop.png": "assets/outfit-new/mythra/new-run-stop.png",
+        "assets/pyra/new-run-stop.png": "assets/outfit-new/pyra/new-run-stop.png"
       }
     }
   },
