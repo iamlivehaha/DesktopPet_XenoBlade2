@@ -7,6 +7,7 @@ const {planRoam,positionAt}=require('./roam-route.cjs');
 const voice=require('./voice-model.cjs');
 const petState=require('./pet-state.cjs');
 const game=require('./game-state.cjs');
+const updater=require('./updater.cjs');
 const {performance}=require('node:perf_hooks');
 const testing=process.argv.includes('--self-test');
 const mode=startupMode({packaged:app.isPackaged,args:process.argv});
@@ -273,7 +274,8 @@ function updateTrayMenu(){
     try{setPreference('petScale',v);}catch(error){errors.push(String(error));}
    }
   }))},
-  {type:'separator'},{label:`退出${name}桌宠`,click:()=>app.quit()}]));
+  {type:'separator'},{label:'检查更新',click:()=>{checkForUpdates(true).catch(()=>{});}},
+  {label:`退出${name}桌宠`,click:()=>app.quit()}]));
 }
 ipcMain.handle('motion:manifest',event=>({manifest,nativeUrlGroups:urls,testing,autoIdle:settings.autoIdle!==false,
  roam:settings.roam===true,petScale:settings.petScale,persona:voice.load().persona,outfit:(testing||startupCheck)?'default':(voice.load().outfit==='new'?'new':'default'),
@@ -535,10 +537,40 @@ ipcMain.on('game:close',event=>{if(fromGame(event))gamePanel.close();});
 async function waitReady(w){const end=Date.now()+30000;while(!await w.webContents.executeJavaScript('Boolean(window.motionQA)')){
  if(Date.now()>end){let diag='';try{diag=await w.webContents.executeJavaScript('document.readyState+"|"+(window.motionQA?"qa":"noqa")');}catch(e){diag=String(e);}throw new Error('Renderer assets did not decode: '+diag);}await new Promise(r=>setTimeout(r,70));}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function applyPendingUpdate(){
+ if(testing||startupCheck||!app.isPackaged)return;
+ try{
+  const marker=updater.installIfPending(app.getPath('userData'),app.getAppPath());
+  if(marker){
+   errors.push(`已应用在线更新 ${marker.tag}`);
+   const args=process.argv.slice(1).filter(a=>a!=='--updated');
+   args.push('--updated');
+   app.relaunch({args});app.exit(0);
+  }
+ }catch(e){errors.push('在线更新安装失败：'+e.message);}
+}
+async function checkForUpdates(interactive=false){
+ if(testing||startupCheck||!app.isPackaged)return;
+ try{
+  const info=await updater.check();
+  if(updater.compareVersions(info.version,updater.currentVersion())<=0)return null;
+  if(!interactive){await updater.prepare(info,app.getPath('userData'));return info;}
+  const answer=dialog.showMessageBoxSync({type:'question',buttons:['立即更新','稍后'],defaultId:0,
+   title:'发现新版本',message:`发现新版本 ${info.tag}，是否下载并更新？`});
+  if(answer!==0)return null;
+  await updater.prepare(info,app.getPath('userData'));
+  const restart=dialog.showMessageBoxSync({type:'question',buttons:['立即重启','稍后重启'],defaultId:0,
+   title:'更新已就绪',message:'新版本已下载完成，重启后生效。'});
+  if(restart===0){const args=process.argv.slice(1).filter(a=>a!=='--updated');args.push('--updated');app.relaunch({args});app.exit(0);}
+  return info;
+ }catch(e){if(interactive)dialog.showMessageBoxSync({type:'error',message:'检查更新失败：'+e.message});return null;}
+}
 app.whenReady().then(async()=>{
  if(!gotLock)return;
+ await applyPendingUpdate();
  if(!testing&&!startupCheck)scheduleRun();
  startPetAgent();
+ setTimeout(()=>{checkForUpdates(false).catch(()=>{});},8000);
  if(startupCheck){
   await openFloating();const info=await petWindow.webContents.executeJavaScript('window.motionQA.startupInfo()');
   const r={packaged:app.isPackaged,appPath:app.getAppPath(),pid:process.pid,mode:'desktop-only',petWindows:1,previewWindows:0,gotSingleInstanceLock:probe?gotLock:null,...info};

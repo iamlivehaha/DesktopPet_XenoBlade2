@@ -53,7 +53,11 @@ jobs:
           - Enemy HP scales with attack power; bosses have a low rare-equipment drop chance
           - AI-generated thumbnails for all 15 equipment icons
           - Satiety, mood and energy agent with persona behavior and voice integration
+          - Supports in-app hot update from GitHub Releases
 
-          Download `MythraDesktopPet-v0.2.7-win32-x64.zip`, extract the whole folder and run `MythraDesktopPet.exe`.
+          Download `MythraDesktopPet-<tag>-win32-x64.zip`, extract the whole folder and run `MythraDesktopPet.exe`.
+          The packaged app checks GitHub Releases on startup and downloads hot updates automatically.
           '@ | Out-File -FilePath release-notes.md -Encoding utf8
-          gh release create $env:GITHUB_REF_NAME $env:RELEASE_ASSET --title "Mythra Desktop Pet v0.2.7" --notes-file release-notes.md --verify-tag
+          $updateAsset = Get-ChildItem -Path dist -Filter 'mythra-update-*.zip' | Select-Object -First 1
+          $assets = @($env:RELEASE_ASSET, $updateAsset.FullName, 'dist/update-manifest.json')
+          gh release create $env:GITHUB_REF_NAME $assets --title "Mythra Desktop Pet $env:GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
