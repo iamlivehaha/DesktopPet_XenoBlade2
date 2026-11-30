@@ -31,7 +31,9 @@ jobs:
         shell: pwsh
         run: |
           $asset = "MythraDesktopPet-$env:GITHUB_REF_NAME-win32-x64.zip"
-          tar.exe -a -cf $asset -C dist MythraDesktopPet-win32-x64
+          $absAsset = Join-Path $pwd $asset
+          tar.exe -a -cf $absAsset -C dist MythraDesktopPet-win32-x64
+          if ($LASTEXITCODE -ne 0) { throw "tar failed with exit code $LASTEXITCODE" }
           "RELEASE_ASSET=$asset" >> $env:GITHUB_ENV
 
       - name: Publish GitHub Release
