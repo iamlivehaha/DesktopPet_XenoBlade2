@@ -32,8 +32,11 @@ jobs:
         run: |
           $asset = "MythraDesktopPet-$env:GITHUB_REF_NAME-win32-x64.zip"
           $absAsset = Join-Path $pwd $asset
-          tar.exe -a -cf $absAsset -C dist MythraDesktopPet-win32-x64
+          Write-Host "Packing to $absAsset"
+          tar.exe -a -cf "$absAsset" -C dist MythraDesktopPet-win32-x64
           if ($LASTEXITCODE -ne 0) { throw "tar failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path $absAsset)) { throw "archive was not created" }
+          Write-Host "Archive size: $((Get-Item $absAsset).Length)"
           "RELEASE_ASSET=$asset" >> $env:GITHUB_ENV
 
       - name: Publish GitHub Release
