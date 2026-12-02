@@ -75,6 +75,10 @@ function makeUpdateZip(appDir,outDir){
   const appDir=path.join(out,'MythraDesktopPet-win32-x64','resources','app');
   fs.writeFileSync(path.join(appDir,'version.json'),JSON.stringify({version:APP_VERSION},null,2));
   const manifest=makeUpdateZip(appDir,out);
+  const releaseZip=path.join(out,`MythraDesktopPet-${APP_VERSION}-win32-x64.zip`);
+  try{fs.unlinkSync(releaseZip);}catch{}
+  execFileSync('tar.exe',['-a','-cf',releaseZip,'-C',out,'MythraDesktopPet-win32-x64'],{windowsHide:true});
   console.log('打包完成：'+path.join(out,'MythraDesktopPet-win32-x64','MythraDesktopPet.exe'));
   console.log('在线更新包：'+path.join(out,manifest.file)+' ('+manifest.size+' bytes)');
+  console.log('发布包：'+releaseZip+' ('+fs.statSync(releaseZip).size+' bytes)');
 })().catch(e=>{console.error('打包失败：'+e.message);process.exit(1);});
