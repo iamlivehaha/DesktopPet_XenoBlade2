@@ -51,7 +51,8 @@ jobs:
           Download `MythraDesktopPet-<tag>-win32-x64.zip`, extract the whole folder and run `MythraDesktopPet.exe`.
           The packaged app checks GitHub Releases on startup and applies small hot updates (code and configuration) automatically; art/audio asset changes require a full package download.
           '@ | Out-File -FilePath release-notes.md -Encoding utf8
-          $mainAsset = Get-ChildItem -Path dist -Filter 'MythraDesktopPet-*-win32-x64.zip' | Select-Object -First 1
           $updateAsset = Get-ChildItem -Path dist -Filter 'mythra-update-*.zip' | Select-Object -First 1
-          $assets = @($mainAsset.FullName, $updateAsset.FullName, 'dist/update-manifest.json')
+          $assets = @($updateAsset.FullName, 'dist/update-manifest.json')
+          $mainAsset = Get-ChildItem -Path dist -Filter 'MythraDesktopPet-*-win32-x64.zip' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($mainAsset) { $assets = @($mainAsset.FullName) + $assets }
           gh release create $env:GITHUB_REF_NAME $assets --title "Mythra Desktop Pet $env:GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
