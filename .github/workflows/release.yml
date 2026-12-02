@@ -27,6 +27,17 @@ jobs:
       - name: Build package
         run: npm run dist
 
+      - name: Create full release archive
+        shell: pwsh
+        run: |
+          $asset = "MythraDesktopPet-$env:GITHUB_REF_NAME-win32-x64.zip"
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          & $sevenZip a -tzip -mx=1 $asset '.\dist\MythraDesktopPet-win32-x64\*' | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Host "7z failed, trying tar"; tar.exe -a -cf $asset -C dist MythraDesktopPet-win32-x64 }
+          if (-not (Test-Path $asset)) { throw "archive not created" }
+          Write-Host "Archive size: $((Get-Item $asset).Length)"
+          "RELEASE_ASSET=$asset" >> $env:GITHUB_ENV
+
       - name: Publish GitHub Release
         shell: pwsh
         env:
@@ -53,6 +64,5 @@ jobs:
           '@ | Out-File -FilePath release-notes.md -Encoding utf8
           $updateAsset = Get-ChildItem -Path dist -Filter 'mythra-update-*.zip' | Select-Object -First 1
           $assets = @($updateAsset.FullName, 'dist/update-manifest.json')
-          $mainAsset = Get-ChildItem -Path dist -Filter 'MythraDesktopPet-*-win32-x64.zip' -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($mainAsset) { $assets = @($mainAsset.FullName) + $assets }
+          if ($env:RELEASE_ASSET -and (Test-Path $env:RELEASE_ASSET)) { $assets = @($env:RELEASE_ASSET) + $assets }
           gh release create $env:GITHUB_REF_NAME $assets --title "Mythra Desktop Pet $env:GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
