@@ -230,16 +230,18 @@ function renderDungeons(){
  if(dungeonPage===null)dungeonPage=Math.min(groups.length-1,Math.floor((state.level-1)/40));
  dungeonPage=Math.max(0,Math.min(groups.length-1,dungeonPage||0));
  const group=groups[dungeonPage];
- const tabs=groups.map(g=>`<button class="tier-tab ${g.index===dungeonPage?'active':''} ${g.unlocked?'':'locked'}" data-action="dungeon-page" data-page="${g.index}">Tier ${g.index+1}<em>Lv.${g.min}-${g.max}</em></button>`).join('');
- const tierName=String(group.items[0]?.name||'').split('·')[1]||`Tier ${group.index+1}`;
+ const tabs=groups.map(g=>`<button class="tier-tab ${g.index===dungeonPage?'active':''} ${g.unlocked?'':'locked'}" data-action="dungeon-page" data-page="${g.index}">${escapeHtml(g.items[0]?.chapterName||`第${g.index+1}章`)}<em>Lv.${g.min}-${g.max}</em></button>`).join('');
+ const tierName=group.items[0]?.chapterName||`第${group.index+1}章`;
  const head=`<div class="tier-head"><div><b>${escapeHtml(tierName)}</b><span>Lv.${group.min}-${group.max} · 每 40 级一分水岭 · ${group.items.length} 个副本</span></div>
   <button class="tiny ghost" data-action="dungeon-collapse">${dungeonCollapsed?'展开列表':'收起列表'}</button></div>`;
  const cards=group.items.map(d=>{
   const locked=!d.unlocked,disabled=locked||Boolean(run)||busy||state.gold<d.fee;
   const label=locked?`需要 Lv.${d.minLevel}`:run?'副本进行中':state.gold<d.fee?'金币不足':'开始挑战';
+  const foes=(d.enemies||[]).map(e=>escapeHtml(e.name)).join('、');
   return `<div class="card ${d.recommended?'recommended':''}" data-id="${d.id}"><div class="card-head"><b>${escapeHtml(d.name)}</b><em>Lv.${d.minLevel}-${d.maxLevel} · ${Math.round(d.duration/1000)} 秒</em></div>
    <p>${escapeHtml(d.desc)} · 入场 ${d.fee} 金${d.recommended?' · 推荐':''}</p>
    <div class="meta-row"><span>经验 ${d.exp[0]}-${d.exp[1]}</span><span>金币 ${d.gold[0]}-${d.gold[1]}</span><span>掉落率 ${Math.round(d.drop*100)}%</span><span>已通关 ${state.runs[d.id]?.clears||0} 次</span></div>
+   ${d.boss||foes?`<div class="dungeon-foes"><span class="foe-boss">首领 ${escapeHtml(d.boss||'未知')}</span>${foes?`<span>出没 ${foes}</span>`:''}</div>`:''}
    <button data-action="start" data-id="${d.id}" ${disabled?'disabled':''}>${label}</button>
    <button class="tiny ghost" data-action="cycle" data-id="${d.id}" ${locked||busy?'disabled':''}>${state.cycle?.id===d.id&&state.cycle?.enabled?'取消循环':'设为循环'}</button></div>`;
  }).join('');

@@ -825,6 +825,15 @@ app.whenReady().then(async()=>{
    gameWindow.webContents.sendInputEvent({type:'mouseUp',x,y,button:'left',clickCount:1});await sleep(180);
   };
   const initialGame=await readGame(),initialGameDom=await gameDom();
+  const themeCheck=(()=>{const ds=initialGame.dungeons||[];const names=ds.map(d=>d.name),bosses=ds.map(d=>d.boss);
+   const foes=ds.flatMap(d=>(d.enemies||[]).map(e=>e.name));const icons=new Set(ds.flatMap(d=>(d.enemies||[]).map(e=>e.icon).concat([d.bossIcon])));
+   const chapters=new Set(ds.map(d=>d.chapterName));
+   return {count:ds.length,uniqueNames:new Set(names).size,uniqueBosses:new Set(bosses).size,uniqueFoes:new Set(foes).size,foeTotal:foes.length,
+    chapters:chapters.size,allHaveEnemies:ds.every(d=>(d.enemies||[]).length>=2),allHaveBossIcon:ds.every(d=>Boolean(d.bossIcon)),
+    iconsOk:[...icons].every(i=>fs.existsSync(path.join(__dirname,'assets/monster-icons',i+'.png')))};})();
+  const themePassed=themeCheck.count===20&&themeCheck.uniqueNames===20&&themeCheck.uniqueBosses===20
+   &&themeCheck.uniqueFoes===themeCheck.foeTotal&&themeCheck.foeTotal===60&&themeCheck.chapters===5
+   &&themeCheck.allHaveEnemies&&themeCheck.allHaveBossIcon&&themeCheck.iconsOk;
   const gameBefore=gameWindow.getBounds();
   const gh=await gameWindow.webContents.executeJavaScript('document.querySelector("header").getBoundingClientRect().toJSON()');
   const gx=Math.round(gh.x+gh.width*.4),gy=Math.round(gh.y+gh.height*.5);
@@ -1148,8 +1157,8 @@ app.whenReady().then(async()=>{
    &&(!runCostCheck.active||runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
     &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
     &&runCostCheck.after.hp<=runCostCheck.before.hp);
-  result.game={initialGame,initialGameDom,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
-   passed:gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
+  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
+   passed:themePassed&&gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
     &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
     &&completedDom.feedback.includes('副本')&&dropPassed
