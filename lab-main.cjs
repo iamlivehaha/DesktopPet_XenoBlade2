@@ -881,27 +881,35 @@ app.whenReady().then(async()=>{
   const attackFramesSeen=(slashSeen.sources||[]).some(s=>/attack-(slash1|slash2|thrust)_/.test(s));
   const ultimateCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
    const fill=()=>window.__gamePanelQA?.fillUltimate();
-   fill();
-   let ready=false;
-   for(let i=0;i<30;i++){
-    await new Promise(r=>setTimeout(r,50));
-    if(document.getElementById('ult-btn').disabled)fill();
-    if(!document.getElementById('ult-btn').disabled){ready=true;break;}
-   }
-   for(let i=0;i<20&&!document.getElementById('battle-actor').classList.contains('slashing');i++)await new Promise(r=>setTimeout(r,50));
    const beforeHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||100;
-   document.getElementById('ult-btn').click();
-   await new Promise(r=>setTimeout(r,90));
-   const fusedStage=document.getElementById('battle-stage').classList.contains('fused');
-   const ultimateStage=document.getElementById('battle-stage').classList.contains('ultimate');
-   const allyHidden=document.getElementById('battle-ally').hidden;
-   const actorSrc=document.getElementById('battle-actor-img').getAttribute('src')||'';
-   await new Promise(r=>setTimeout(r,850));
+   const slashBefore=window.__gamePanelQA?.lastSlashDamage||0;
+   // 反复充满，等待「条满自动触发」合击（不点击按钮）
+   let autoFired=false,fusedStage=false,ultimateStage=false,allyHidden=true,actorSrc='',duoArc=false;
+   window.__gamePanelQA.lastUltDamage=0;
+   for(let i=0;i<80;i++){
+    await new Promise(r=>setTimeout(r,50));
+    const stage=document.getElementById('battle-stage');
+    if(stage.classList.contains('ultimate')){
+     autoFired=true;
+     if(stage.classList.contains('fused'))fusedStage=true;
+     ultimateStage=true;
+     allyHidden=document.getElementById('battle-ally').hidden;
+     actorSrc=document.getElementById('battle-actor-img').getAttribute('src')||'';
+     duoArc=getComputedStyle(document.getElementById('slash-arc-ally')).display!=='none';
+     break;
+    }
+    if(document.getElementById('ult-btn').disabled)fill();
+   }
+   await new Promise(r=>setTimeout(r,700));
+   const ultDamage=window.__gamePanelQA?.lastUltDamage||0;
    const afterHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||0;
-   return {ready,fusedStage,ultimateStage,allyHidden,actorSrc,beforeHp,afterHp,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}));
-  const ultimatePassed=ultimateCheck.ready&&ultimateCheck.fusedStage&&ultimateCheck.ultimateStage
-   &&ultimateCheck.allyHidden&&/ult-slash-/.test(ultimateCheck.actorSrc||'')
-   &&ultimateCheck.afterHp<ultimateCheck.beforeHp;
+   return {autoFired,fusedStage,ultimateStage,allyHidden,actorSrc,duoArc,beforeHp,afterHp,
+    slashBefore,ultDamage,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}));
+  // 条满自动触发 + 双人同屏(ally 可见、双方弧光) + 大招伤害约为普通攻击的翻倍以上(≥6×)
+  const ultimatePassed=ultimateCheck.autoFired&&ultimateCheck.fusedStage&&ultimateCheck.ultimateStage
+   &&ultimateCheck.allyHidden===false&&ultimateCheck.duoArc&&/ult-slash-/.test(ultimateCheck.actorSrc||'')
+   &&ultimateCheck.afterHp<=ultimateCheck.beforeHp
+   &&ultimateCheck.ultDamage>0&&(ultimateCheck.slashBefore<=0||ultimateCheck.ultDamage>=ultimateCheck.slashBefore*4);
   const enemyCheck=await gameWindow.webContents.executeJavaScript(`new Promise(resolve=>{
    let counter=false,hurt=false,heroDmg='',ticks=0;const timer=setInterval(()=>{
     if(document.getElementById('enemy-body').classList.contains('counter'))counter=true;

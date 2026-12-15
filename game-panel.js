@@ -46,6 +46,8 @@ function refreshAppearance(){
 let battle=null,battleFrames=null,battleStartingId=null;
 const ULT_MAX=100,ULT_PER_HIT=14,ULT_BOSS_BONUS=10;
 const personaAsset=a=>String(a||'').replace('/mythra/',`/${battleFrames?.persona||'mythra'}/`);
+// 另一人格的同一资源路径：在 mythra/pyra 目录间切换（保留 outfit-new 前缀）
+const otherPersonaAsset=a=>{const p=battleFrames?.persona||'mythra';const other=p==='pyra'?'mythra':'pyra';return String(a||'').replace(new RegExp(`/${p}/`),`/${other}/`);};
 function stopBattle(startingId=null){
  if(battle){clearTimeout(battle.timer);clearTimeout(battle.encounter);clearInterval(battle.progressTimer);battle=null;}
  battleStartingId=startingId;
@@ -84,8 +86,11 @@ function updateUlt(){
  if(!battle)return;
  const charge=Math.min(ULT_MAX,battle.charge||0);
  $('ult-fill').style.width=(charge/ULT_MAX*100)+'%';
- $('ult-btn').disabled=charge<ULT_MAX||battle.ultimate;
- $('ult-btn').textContent=charge>=ULT_MAX?'施放合体技':'蓄力中';
+ const ready=charge>=ULT_MAX&&!battle.ultimate;
+ $('ult-btn').disabled=!ready;
+ $('ult-btn').textContent=ready?'双人合击！':'蓄力中';
+ // 条满自动播放双人合击（仅在普通斩击阶段触发，避免重入）
+ if(ready&&battle.mode==='slash'&&!battle.autoUlt){battle.autoUlt=true;castUltimate();}
 }
 function updateHp(enemy){$('enemy-hp-bar').style.width=Math.max(0,enemy.hp/enemy.maxHp*100)+'%';}
 function runFrames(){
@@ -121,10 +126,13 @@ function slashOnce(enemy){
   $('battle-actor-img').src=personaAsset(f.asset);
   if(index===hitAt){
    const damage=Math.max(1,Math.round(battle.atk*(0.8+Math.random()*0.5)));
+   window.__gamePanelQA=window.__gamePanelQA||{};window.__gamePanelQA.lastSlashDamage=damage;
    enemy.hp=Math.max(0,enemy.hp-damage);updateHp(enemy);showDamage(damage);
    const body=$('enemy-body');body.classList.add('hit');setTimeout(()=>body.classList.remove('hit'),140);
    battle.charge=Math.min(ULT_MAX,(battle.charge||0)+ULT_PER_HIT+(enemy.isBoss?ULT_BOSS_BONUS:0));updateUlt();
   }
+  // 满条可能已在 updateUlt 中切入大招，交出控制权，避免覆盖大招定时器
+  if(!battle||battle.mode!=='slash')return;
   index++;battle.timer=setTimeout(step,f.ms);
  };
  step();
@@ -159,7 +167,7 @@ async function startBattle(game){
  stopBattle(id);
  if(!battleFrames)battleFrames=await window.gameHost.getBattleFrames().catch(()=>null);
  if(!battleFrames){battleStartingId=null;return;}
- battle={...config,id:game.activeRun.id,mode:'run',frame:0,slashIndex:0,charge:0,ultimate:false,currentEnemy:null,
+ battle={...config,id:game.activeRun.id,mode:'run',frame:0,slashIndex:0,charge:0,ultimate:false,autoUlt:false,currentEnemy:null,
   start:Date.now(),end:game.activeRun.endsAt,timer:null,encounter:null,progressTimer:null};
  $('battle-stage').hidden=false;$('battle-enemy').hidden=true;$('battle-ally').hidden=true;
  $('battle-stage').classList.remove('ultimate','fused');$('ult-bar').hidden=false;updateUlt();
@@ -176,32 +184,35 @@ function castUltimate(){
  if(!battle||battle.mode!=='slash'||battle.charge<ULT_MAX||battle.ultimate)return;
  const enemy=battle.currentEnemy||battle.enemies?.[battle.index];
  if(!enemy)return;
- battle.ultimate=true;battle.charge=0;updateUlt();
+ battle.ultimate=true;battle.autoUlt=true;battle.charge=0;updateUlt();
  battle.mode='ultimate';clearTimeout(battle.timer);clearTimeout(battle.encounter);
+ // 双人合击：主角保留 ult-slash 合体帧，伙伴显示另一人格的攻击帧同屏协同
  const ult=battleFrames?.ultimate,fused=Boolean(ult?.frames?.length);
  const frames=fused?ult.frames:(battleFrames?.slash||[]);
  const actor=$('battle-actor'),ally=$('battle-ally'),stage=$('battle-stage');
- const other=battleFrames?.persona==='pyra'?'mythra':'pyra';
- ally.hidden=fused;
+ const allyFrames=(()=>{const a=battleFrames?.attacks?.slash1||battleFrames?.attacks?.[Object.keys(battleFrames?.attacks||{})[0]];return (a?.frames||battleFrames?.slash||[]).map(f=>otherPersonaAsset(f.asset));})();
+ ally.hidden=false;
+ if(allyFrames.length)$('battle-ally-img').src=allyFrames[0];
  actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate','fused');
  void actor.offsetWidth;
- actor.classList.add('slashing');stage.classList.add('slashing','ultimate');
+ actor.classList.add('slashing');ally.classList.add('slashing');stage.classList.add('slashing','ultimate');
  if(fused)stage.classList.add('fused');
  let index=0;const hitAt=ult?.hitAt??Math.floor(Math.max(1,frames.length)*0.5);
  const step=()=>{
   if(!battle||battle.mode!=='ultimate'||index>=frames.length){
    actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate','fused');ally.hidden=true;
    if(battle&&battle.mode==='ultimate'){
-    battle.ultimate=false;battle.mode='run';
+    battle.ultimate=false;battle.mode='run';battle.autoUlt=false;
     if(enemy.hp<=0)killEnemy(enemy);else battle.timer=setTimeout(()=>slashOnce(enemy),220);
    }
    return;
   }
   const f=frames[index]||{asset:'assets/transition/ult-slash-0.png',ms:110};
   $('battle-actor-img').src=fused?f.asset:personaAsset(f.asset);
-  if(!fused)$('battle-ally-img').src=String(f.asset).replace('/mythra/',`/${other}/`);
+  if(allyFrames.length)$('battle-ally-img').src=allyFrames[index%allyFrames.length];
   if(index===hitAt){
-   const damage=Math.max(1,Math.round(battle.atk*(4+Math.random()*1.5)));
+   const damage=Math.max(1,Math.round(battle.atk*(8+Math.random()*3)));
+   window.__gamePanelQA=window.__gamePanelQA||{};window.__gamePanelQA.lastUltDamage=damage;
    enemy.hp=Math.max(0,enemy.hp-damage);updateHp(enemy);showDamage(damage,true);
    const body=$('enemy-body');body.classList.add('hit');setTimeout(()=>body.classList.remove('hit'),220);
   }
