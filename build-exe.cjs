@@ -6,7 +6,7 @@ const {packager}=require('@electron/packager');
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),{execFileSync}=require('child_process');
 
 const ELECTRON_VERSION='39.8.10';
-const APP_VERSION='0.2.7';
+const APP_VERSION='0.2.8';
 
 function findCachedElectronZip(){
   // electron-builder / @electron/get 的默认下载缓存目录。命中时离线打包，

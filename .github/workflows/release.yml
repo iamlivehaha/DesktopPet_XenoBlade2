@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           @'
-          ## Mythra Desktop Pet v0.2.7
+          ## Mythra Desktop Pet v0.2.8
 
           Windows x64 portable build with adventure progression, dungeon battles and AI equipment icons.
 
@@ -52,7 +52,10 @@ jobs:
           - Outfit change and revert animations, new-outfit v2 persona switching
           - Adjustable pet scale slider and draggable settings / voice / adventure panels
           - Middle-click the pet to open the adventure handbook
-          - Level, gold economy, shop, equipment inventory and five rarity tiers
+          - Level, gold economy, shop (categorized & sortable), equipment inventory and five rarity tiers
+          - Growth stats: HP/ATK/DEF/LUK grow on level-up; new ring & bracelet slots boost growth chance/points
+          - Worn equipment is hidden from the bag and excluded from fusion
+          - 20 unique dungeon regions across 5 chapters, each with its own boss and regional enemies
           - Dungeons with running animation, scrolling background, enemy encounters and sword attacks
           - Enemy HP scales with attack power; bosses have a low rare-equipment drop chance
           - AI-generated thumbnails for all 15 equipment icons
