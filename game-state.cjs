@@ -12,12 +12,24 @@ const RARITIES = {
   legendary: { name: '传说', color: '#cf9427', mult: 4.8, weight: 1 },
 };
 const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
-const SLOTS = { weapon: '武器', armor: '护甲', accessory: '饰品' };
+const SLOTS = { weapon: '武器', armor: '护甲', accessory: '饰品', ring: '戒指', bracelet: '手环' };
 const SLOT_KEYS = Object.keys(SLOTS);
 const BASE_NAMES = {
   weapon: ['练习短剑', '旅行者之刃', '微光细剑', '银月长剑', '破晓圣剑'],
   armor: ['粗布衣', '皮质护甲', '锁子甲', '秘银铠甲', '星辰战铠'],
   accessory: ['玻璃护符', '幸运硬币', '月光坠饰', '古代指环', '誓约之冠'],
+  ring: ['木纹指环', '银线指环', '符文指环', '月华指环', '誓约指环'],
+  bracelet: ['布艺手环', '皮质手环', '铭文手环', '星辉手环', '传承手环'],
+};
+// 成长属性：升级时按概率增长，新饰品（戒指/手环）可提升某属性的增长概率或增长点数
+const GROWTH_KEYS = ['hp', 'atk', 'def', 'luck'];
+const GROWTH_LABELS = { hp: '生命', atk: '攻击', def: '防御', luck: '幸运' };
+// 基础成长为按比例增长并存成长点数；chance 为每级触发概率，base 为基础增长点
+const GROWTH_RULES = {
+  hp: { chance: 1, base: 6 },
+  atk: { chance: 0.6, base: 1 },
+  def: { chance: 0.55, base: 1 },
+  luck: { chance: 0.45, base: 1 },
 };
 const MAX_LEVEL = 200;
 const LEVEL_STEP = 10;
@@ -89,11 +101,44 @@ const RUN_COST = { mood: 8, energy: 16, hp: 18 };
 const AUTO_USE = { enabled: false, thresholds: { mood: 35, energy: 30, hp: 40 } };
 const DEFAULTS = {
   level: 1, exp: 0, gold: 100, inventory: [],
-  equipment: { weapon: null, armor: null, accessory: null },
+  equipment: { weapon: null, armor: null, accessory: null, ring: null, bracelet: null },
+  growth: { hp: 0, atk: 0, def: 0, luck: 0 },
   runs: {}, totalRuns: 0, nextUid: 1, activeRun: null, lastReward: null, pendingDrop: null,
   cycle: { enabled: false, id: null }, autoUse: { ...AUTO_USE, thresholds: { ...AUTO_USE.thresholds } },
   bagPages: BAG_START_PAGES,
 };
+const BASE_MAX_HP = 100, HP_PER_GROWTH = 5;
+const round1 = n => Math.round(n * 10) / 10;
+// 由已装备饰品汇总各属性的成长加成：戒指偏概率(chance)，手环偏点数(amount)
+function growthBonuses(s) {
+  const bonus = {};
+  for (const k of GROWTH_KEYS) bonus[k] = { chance: 0, amount: 0 };
+  for (const uid of Object.values(s.equipment || {})) {
+    const item = (s.inventory || []).find(i => i.uid === uid);
+    const g = item?.growth;
+    if (!g || !bonus[g.stat]) continue;
+    bonus[g.stat].chance += Number(g.chance) || 0;
+    bonus[g.stat].amount += Number(g.amount) || 0;
+  }
+  return bonus;
+}
+// 升级时成长：每个属性按 (基础概率+饰品概率) 判定，命中则增长 (基础点+饰品点)
+function rollGrowth(s, levels) {
+  const bonus = growthBonuses(s), gained = { hp: 0, atk: 0, def: 0, luck: 0 };
+  if (!s.growth) s.growth = { ...DEFAULTS.growth };
+  for (let n = 0; n < levels; n++) {
+    for (const k of GROWTH_KEYS) {
+      const rule = GROWTH_RULES[k];
+      const chance = Math.min(0.95, rule.chance + bonus[k].chance);
+      if (Math.random() < chance) {
+        const amount = rule.base + bonus[k].amount;
+        s.growth[k] += amount;
+        gained[k] += amount;
+      }
+    }
+  }
+  return gained;
+}
 const clampInt = n => Math.max(0, Math.floor(Number(n) || 0));
 const randInt = (min, max, mult = 1) => Math.max(1, Math.round((min + Math.random() * (max - min + 1)) * mult));
 const statePath = () => path.join(app.getPath('userData'), 'game-state.json');
@@ -103,8 +148,9 @@ function load() {
   if (cache) return cache;
   try {
     const raw = JSON.parse(fs.readFileSync(statePath(), 'utf8'));
-    cache = { ...DEFAULTS, ...raw, equipment: { ...DEFAULTS.equipment, ...(raw.equipment || {}) } };
+    cache = { ...DEFAULTS, ...raw, equipment: { ...DEFAULTS.equipment, ...(raw.equipment || {}) }, growth: { ...DEFAULTS.growth, ...(raw.growth || {}) } };
     for (const slot of Object.keys(cache.equipment)) if (!SLOT_KEYS.includes(slot)) delete cache.equipment[slot];
+    for (const k of GROWTH_KEYS) cache.growth[k] = Math.max(0, Number(cache.growth[k]) || 0);
     cache.inventory = Array.isArray(cache.inventory) ? cache.inventory : [];
     cache.runs = cache.runs && typeof cache.runs === 'object' ? cache.runs : {};
     cache.cycle = cache.cycle && typeof cache.cycle === 'object' ? cache.cycle : { enabled: false, id: null };
@@ -124,7 +170,7 @@ function save() {
   } catch {}
 }
 function atkOf(s = load()) {
-  let atk = 8 + s.level * 2;
+  let atk = 8 + s.level * 2 + (s.growth?.atk || 0);
   for (const uid of Object.values(s.equipment || {})) {
     const item = (s.inventory || []).find(i => i.uid === uid);
     if (item) atk += (item.atk || 0);
@@ -132,21 +178,24 @@ function atkOf(s = load()) {
   return Math.round(atk);
 }
 function statsOf(s = load()) {
-  const stats = { atk: 8 + s.level * 2, def: 5 + s.level, luck: 3 + Math.floor(s.level / 2) };
+  const g = s.growth || DEFAULTS.growth;
+  const stats = { hp: BASE_MAX_HP + g.hp * HP_PER_GROWTH, atk: 8 + s.level * 2 + g.atk, def: 5 + s.level + g.def, luck: 3 + Math.floor(s.level / 2) + g.luck };
   for (const uid of Object.values(s.equipment || {})) {
     const item = (s.inventory || []).find(i => i.uid === uid);
     if (item) { stats.atk += item.atk || 0; stats.def += item.def || 0; stats.luck += item.luck || 0; }
   }
   for (const k of Object.keys(stats)) stats[k] = Math.round(stats[k]);
-  stats.power = Math.round(10 + s.level * 6 + stats.atk * 2 + stats.def * 1.5 + stats.luck);
+  stats.power = Math.round(10 + s.level * 6 + stats.atk * 2 + stats.def * 1.5 + stats.luck + g.hp * 1.5);
   return stats;
 }
 function powerOf(s = load()) {
   let power = 10 + s.level * 6;
+  const g = s.growth || DEFAULTS.growth;
   for (const uid of Object.values(s.equipment || {})) {
     const item = (s.inventory || []).find(i => i.uid === uid);
     if (item) power += (item.atk || 0) * 2 + (item.def || 0) * 1.5 + (item.luck || 0);
   }
+  power += g.atk * 2 + g.def * 1.5 + g.luck + g.hp * 1.5;
   return Math.round(power);
 }
 function equippedDetails(s = load()) {
@@ -163,7 +212,8 @@ function publicGame() {
     level: s.level, maxLevel: MAX_LEVEL, rank: Math.min(MAX_LEVEL, Math.floor((Math.max(1, s.level) - 1) / LEVEL_STEP) + 1),
     rankName: tierLabel(Math.floor((Math.min(MAX_LEVEL, Math.max(1, s.level)) - 1) / (LEVEL_STEP * 2))),
     exp: s.exp, expToNext: s.level >= MAX_LEVEL ? 0 : expToNext(s.level), gold: s.gold,
-    power: powerOf(s), atk: atkOf(s), stats: statsOf(s), maxBag: MAX_BAG, maxStack: MAX_STACK,
+    power: powerOf(s), atk: atkOf(s), stats: statsOf(s), growth: { ...(s.growth || DEFAULTS.growth) },
+    growthLabels: GROWTH_LABELS, growthBonuses: growthBonuses(s), maxBag: MAX_BAG, maxStack: MAX_STACK,
     bag: { pages: s.bagPages, maxPages: BAG_MAX_PAGES, perPage: BAG_PER_PAGE, cols: BAG_COLS, rows: BAG_ROWS,
       capacity: s.bagPages * BAG_PER_PAGE, used: s.inventory.length,
       expandCost: s.bagPages < BAG_MAX_PAGES ? bagExpandCost(s.bagPages) : null },
@@ -180,6 +230,13 @@ function publicGame() {
 }
 const SHOP_MAX_RARITY = 'uncommon';
 const isShopRarity = rarity => RARITY_ORDER.indexOf(rarity) <= RARITY_ORDER.indexOf(SHOP_MAX_RARITY);
+// 成长饰品效果：戒指加增长概率，手环加增长点数；目标属性按 tier/稀有度轮换
+function makeGrowth(slot, rarityIndex, tier) {
+  const stat = GROWTH_KEYS[(tier + rarityIndex) % GROWTH_KEYS.length];
+  if (slot === 'ring') return { stat, chance: round1(0.06 + rarityIndex * 0.05 + tier * 0.005), amount: 0 };
+  if (slot === 'bracelet') return { stat, chance: 0, amount: 1 + Math.floor(rarityIndex / 2) + Math.floor(tier / 6) };
+  return null;
+}
 function shopItems() {
   const items = [];
   for (const c of CONSUMABLES) if (c.icon || isShopRarity(c.rarity)) items.push({ ...c, kind: c.kind, effect: { ...c.effect } });
@@ -193,9 +250,11 @@ function shopItems() {
         if (slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
         if (slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
         if (slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
+        if (slot === 'ring' || slot === 'bracelet') { stats.luck = Math.round(base * mult * 0.5); }
+        const growth = makeGrowth(slot, r, d.tier);
         const price = Math.max(20, Math.round((60 + r * 55) * Math.pow(1.22, d.tier) * mult / 5) * 5);
         items.push({ uid: `shop-${slot}-${r}-g${d.tier}`, name: `${BASE_NAMES[slot][r]}·${tierLabel(Math.floor(d.tier / 4))}`,
-          kind: 'equipment', slot, rarity, levelReq: d.minLevel + r * 2, tier: d.tier, ...stats, price });
+          kind: 'equipment', slot, rarity, levelReq: d.minLevel + r * 2, tier: d.tier, ...stats, ...(growth ? { growth } : {}), price });
       }
     }
   }
@@ -215,12 +274,15 @@ function rollRarity(boost = 0) {
 function rollItem(s, boost, tier, forcedRarity = null) {
   const slot = SLOT_KEYS[Math.floor(Math.random() * SLOT_KEYS.length)];
   const rarity = forcedRarity || rollRarity(boost), mult = RARITIES[rarity].mult, base = 4 + tier * 4;
+  const rarityIndex = RARITY_ORDER.indexOf(rarity);
   const stats = { atk: 0, def: 0, luck: 0 };
   if (slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
   if (slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
   if (slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
+  if (slot === 'ring' || slot === 'bracelet') { stats.luck = Math.round(base * mult * 0.5); }
+  const growth = makeGrowth(slot, rarityIndex, tier);
   const price = Math.max(5, Math.round(40 * Math.pow(1.22, tier) * mult / 5) * 5);
-  return { uid: `i${s.nextUid++}`, templateUid: `drop-${slot}-${rarity}-${tier}`, name: BASE_NAMES[slot][Math.min(4, tier)] + '·' + RARITIES[rarity].name, kind: 'equipment', slot, rarity, levelReq: 1 + tier * 3, tier, count: 1, ...stats, price };
+  return { uid: `i${s.nextUid++}`, templateUid: `drop-${slot}-${rarity}-${tier}`, name: BASE_NAMES[slot][Math.min(4, tier)] + '·' + RARITIES[rarity].name, kind: 'equipment', slot, rarity, levelReq: 1 + tier * 3, tier, count: 1, ...stats, ...(growth ? { growth } : {}), price };
 }
 function grantExp(n) {
   const s = load();
@@ -229,6 +291,9 @@ function grantExp(n) {
   let levels = 0;
   while (s.level < MAX_LEVEL && s.exp >= expToNext(s.level)) { s.exp -= expToNext(s.level); s.level++; levels++; }
   if (s.level >= MAX_LEVEL) s.exp = 0;
+  let growthGained = null;
+  if (levels > 0) growthGained = rollGrowth(s, levels);
+  if (growthGained) s.lastGrowth = { levels, gained: growthGained, at: Date.now() };
   save();
   return levels;
 }
@@ -429,6 +494,7 @@ function fuseItems(uidA, uidB) {
   if (a.slot === 'weapon') { stats.atk = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
   if (a.slot === 'armor') { stats.def = Math.round(base * mult * 2); stats.luck = Math.round(base * mult * 0.5); }
   if (a.slot === 'accessory') { stats.luck = Math.round(base * mult * 2); stats.atk = Math.round(base * mult * 0.6); }
+  if (a.slot === 'ring' || a.slot === 'bracelet') { stats.luck = Math.round(base * mult * 0.5); stats.growth = makeGrowth(a.slot, RARITY_ORDER.indexOf(resultRarity), a.tier ?? 0); }
   Object.assign(result, stats);
   s.inventory.push(result);
   save();
@@ -474,7 +540,8 @@ function abortRun() {
   return { name, game: publicGame() };
 }
 module.exports = {
-  RARITIES, RARITY_ORDER, SLOTS, ITEM_KINDS, CONSUMABLES, DUNGEONS, MAX_BAG, BAG_PER_PAGE,
-  expToNext, powerOf, atkOf, statsOf, load, save, publicGame, shopItems,
+  RARITIES, RARITY_ORDER, SLOTS, SLOT_KEYS, ITEM_KINDS, CONSUMABLES, DUNGEONS, MAX_BAG, BAG_PER_PAGE,
+  GROWTH_KEYS, GROWTH_LABELS, GROWTH_RULES, BASE_MAX_HP, HP_PER_GROWTH,
+  expToNext, powerOf, atkOf, statsOf, load, save, publicGame, shopItems, growthBonuses, rollGrowth, makeGrowth,
   grantExp, grantGold, setCycle, setAutoUse, consumeAutoItems, expandBag, startRun, completeRun, abortRun, buyItem, sellItem, consumeItem, collectDrop, qaGrantDrop, fuseItems, equipItem, unequipItem, markBossDefeated, resetForQA,
 };

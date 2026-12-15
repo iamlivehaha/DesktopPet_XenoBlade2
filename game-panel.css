@@ -173,6 +173,9 @@ button.tiny.active{background:var(--accent);border-color:var(--accent);color:#ff
 .shop-badge.b-ok{background:var(--accent-soft);color:var(--accent)}
 .shop-badge.b-lock{background:var(--chip-bg);color:var(--muted)}
 .shop-badge.b-poor{background:#f6e6d6;color:#9a5a1e}
+.growth-mark{font-style:normal;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--card-border)}
+.growth-tag{color:var(--accent);font-weight:700}
+.growth-bonus{font-style:normal;font-size:9px;color:var(--accent);font-weight:700;margin-left:6px}
 .cycle-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;margin:0 0 10px;background:var(--accent-soft);border:1px solid var(--card-border);border-radius:8px;font-size:11px}
 .cycle-bar label{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--accent);cursor:pointer}.cycle-bar span{color:var(--muted)}
 .tier-panel{padding:10px;border:1px solid var(--card-border);border-radius:11px;background:var(--card)}

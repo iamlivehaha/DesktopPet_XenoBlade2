@@ -978,7 +978,10 @@ app.whenReady().then(async()=>{
   await gameWindow.webContents.executeJavaScript(`window.gameHost.equip(${JSON.stringify(buyResult.item.uid)})`);await sleep(120);
   const equippedGame=await readGame(),equippedDom=await gameDom();
   const charPanelCheck=await gameWindow.webContents.executeJavaScript(`(()=>{const p=document.querySelector('.char-panel');
-   return {exists:Boolean(p),rows:[...(p?.querySelectorAll('.stat-row')||[])].map(r=>r.textContent.trim())};})()`);
+   return {exists:Boolean(p),rows:[...(p?.querySelectorAll('.stat-row')||[])].map(r=>r.textContent.trim()),
+    equipSlots:document.querySelectorAll('.equip-slot').length,
+    hasHpRow:[...(p?.querySelectorAll('.stat-row')||[])].some(r=>r.textContent.includes('生命上限')),
+    growthRows:[...(p?.querySelectorAll('.stat-row')||[])].filter(r=>r.textContent.includes('成长')).length};})()`);
   await gameWindow.webContents.executeJavaScript(`window.gameHost.sell(${JSON.stringify(buyResult.item.uid)})`);await sleep(120);
   const soldGame=await readGame();
   const statCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
@@ -1004,6 +1007,10 @@ app.whenReady().then(async()=>{
    equipment:g.shop.filter(i=>i.kind==='equipment').length,consumables:g.shop.filter(i=>i.kind!=='equipment').length,
    tiers:[...new Set(g.shop.filter(i=>i.kind==='equipment').map(i=>i.tier))].length,
    rareAbove:g.shop.filter(i=>['rare','epic','legendary'].includes(i.rarity)).length,
+   ring:g.shop.filter(i=>i.slot==='ring').length,bracelet:g.shop.filter(i=>i.slot==='bracelet').length,
+   growthItems:g.shop.filter(i=>i.growth&&['hp','atk','def','luck'].includes(i.growth.stat)).length,
+   ringChance:g.shop.filter(i=>i.slot==='ring'&&i.growth&&i.growth.chance>0).length,
+   braceletAmount:g.shop.filter(i=>i.slot==='bracelet'&&i.growth&&i.growth.amount>0).length,
    maxRarity:g.shopMaxRarity}))})()`);
   const newGoods=await gameWindow.webContents.executeJavaScript(`window.gameHost.read().then(g=>g.shop.filter(i=>i.icon).map(i=>({uid:i.uid,rarity:i.rarity,icon:i.icon,price:i.price,effect:i.effect})))`);
   const newGoodsPassed=newGoods.length===7&&newGoods.every(i=>i.icon&&i.price>0&&Object.values(i.effect).some(v=>v>0))
@@ -1019,11 +1026,14 @@ app.whenReady().then(async()=>{
    return {name:a.item.name,before,after:used.stats,initialCount:a.item.count,
     remainingCount:g.inventory.find(i=>i.uid===a.item.uid)?.count??0,
     remaining:used.remaining,goldBefore,goldAfter:g.gold};})()`).catch(e=>({error:String(e)}));
-  const consumablePassed=shopCounts.total===133&&shopCounts.equipment===120&&shopCounts.consumables===13
+  const consumablePassed=shopCounts.total===213&&shopCounts.equipment===200&&shopCounts.consumables===13
    &&shopCounts.tiers===20&&shopCounts.rareAbove===4&&shopCounts.maxRarity==='uncommon'
    &&useResult.after.energy>=useResult.before.energy
    &&useResult.initialCount>=3&&useResult.remainingCount===useResult.initialCount-1
    &&useResult.remaining===useResult.initialCount-1&&useResult.goldAfter===useResult.goldBefore;
+  // 新饰品栏：戒指/手环各40件，均带成长效果；戒指提升增长概率、手环提升增长点数
+  const growthGearPassed=shopCounts.ring===40&&shopCounts.bracelet===40&&shopCounts.growthItems===80
+   &&shopCounts.ringChance===40&&shopCounts.braceletAmount===40;
   const stackResult=await gameWindow.webContents.executeJavaScript(`(async()=>{
    await window.gameHost.grantGold(50000);
    const bought=await window.gameHost.buyStack('potion-tiny',999);
@@ -1085,8 +1095,14 @@ app.whenReady().then(async()=>{
    &&['common','uncommon'].includes(fuseResult.rarity)&&fuseResult.fee>0
    &&fuseResult.goldAfter===fuseResult.goldBefore-fuseResult.fee;
   const resumeStart=await gameWindow.webContents.executeJavaScript(`(async()=>{const g=await window.gameHost.startRun('dungeon-1');return {id:g.activeRun?.id};})()`).catch(e=>({error:String(e)}));
+  const growthBefore=(await readGame()).growth;
   await gameWindow.webContents.executeJavaScript('window.gameHost.grantExp(600)');await sleep(150);
   const leveledGame=await readGame();
+  const growthCheck={before:growthBefore,after:leveledGame.growth,statsHp:leveledGame.stats?.hp,labels:leveledGame.growthLabels,bonuses:leveledGame.growthBonuses};
+  // hp 每级必涨(chance=1)，故升级后 hp 成长必增加；生命上限 = 100 + hp成长*5
+  const growthPassed=Boolean(growthCheck.after&&growthCheck.after.hp>growthCheck.before.hp
+   &&growthCheck.statsHp===100+growthCheck.after.hp*5
+   &&['hp','atk','def','luck'].every(k=>k in (growthCheck.after||{})));
   await gameWindow.webContents.executeJavaScript('window.gameHost.close()');await sleep(150);
   // 中键打开冒险手册，语音面板与冒险手册均可拖动。
   await petWindow.webContents.executeJavaScript(`document.getElementById('pet-stage').dispatchEvent(new PointerEvent('pointerdown',{button:1,bubbles:true,cancelable:true}))`);
@@ -1122,7 +1138,7 @@ app.whenReady().then(async()=>{
    &&(!runCostCheck.active||runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
     &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
     &&runCostCheck.after.hp<=runCostCheck.before.hp);
-  result.game={initialGame,initialGameDom,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
+  result.game={initialGame,initialGameDom,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
    passed:gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
     &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
@@ -1134,10 +1150,11 @@ app.whenReady().then(async()=>{
     &&initialGameDom.thumbs>=18&&equippedDom.thumbs>=19
     &&initialGameDom.brokenThumbs===0&&equippedDom.brokenThumbs===0
     &&initialGameDom.status.every(v=>v!=='—')
-   &&charPanelCheck.exists&&charPanelCheck.rows.some(r=>r.includes('攻击力'))&&charPanelCheck.rows.some(r=>r.includes('幸运值'))&&gameDraggable
+   &&charPanelCheck.exists&&charPanelCheck.rows.some(r=>r.includes('攻击力'))&&charPanelCheck.rows.some(r=>r.includes('幸运值'))
+   &&charPanelCheck.hasHpRow&&charPanelCheck.growthRows===4&&charPanelCheck.equipSlots===5&&gameDraggable
     &&battleValid&&slashSeen.seen&&attackFramesSeen&&enemyLevelOk&&enemyAttackPassed&&enemyStatsOk&&ultimatePassed&&attackSetsPassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
     &&cycleButtonExists&&cycleState.cycle.enabled===true&&cycleState.cycle.id==='dungeon-1'
-    &&consumablePassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};
+    &&consumablePassed&&growthGearPassed&&growthPassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};
   result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&result.bodyClick.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed);
   fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));app.exit(result.success?0:1);
  }catch(error){fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify({success:false,error:String(error),errors},null,2));console.error(error);app.exit(1);}

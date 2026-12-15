@@ -1,16 +1,23 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const SLOT_KEYS=['weapon','armor','accessory'];
+const SLOT_KEYS=['weapon','armor','accessory','ring','bracelet'];
+const GROWTH_KEYS=['hp','atk','def','luck'];
 let state=null,pendingPetState=null,currentTab='dungeons',shopFilter='',shopSort='recommend',shopSlot='',shopRarity='',shopKeyword='',shopOnlyAffordable=false,fusionSelection=[],fusionGroup=null,fuseOpen=false,fuseResult=null,bagPage=0,dungeonPage=null,dungeonCollapsed=false,selectedItem=null,detailOpen=false,busy=false,notice='选择副本开始练级，赚取金币与装备。',timer=null;
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rarityTag=r=>`<span class="rarity-label r-${escapeHtml(r)}">${escapeHtml(state?.rarities?.[r]?.name||r)}</span>`;
 const thumb=it=>{
  const kind=it?.kind||'equipment',slot=it?.slot||'weapon',rarity=it?.rarity||'common';
- const src=it?.icon?`assets/item-icons/${it.icon}.png`:kind==='equipment'?`assets/item-icons/${slot}-${rarity}.png`:`assets/item-icons/${kind}-${rarity}.png`;
+ const iconSlot=(slot==='ring'||slot==='bracelet')?'accessory':slot;
+ const src=it?.icon?`assets/item-icons/${it.icon}.png`:kind==='equipment'?`assets/item-icons/${iconSlot}-${rarity}.png`:`assets/item-icons/${kind}-${rarity}.png`;
  return `<span class="item-thumb r-${escapeHtml(rarity)}${it?'':' empty'}"><img src="${src}" alt=""></span>`;
 };
 const effectText=eff=>Object.entries(eff||{}).filter(([,v])=>v).map(([k,v])=>`${{satiety:'饱食',mood:'心情',energy:'精力',hp:'血量'}[k]||k} +${v}`).join(' · ');
-const statsText=it=>['atk:'+it.atk,'def:'+it.def,'luck:'+it.luck].filter(x=>!x.endsWith(':0')).map(x=>({atk:'攻击 +',def:'防御 +',luck:'幸运 +'})[x.split(':')[0]]+x.split(':')[1]).join(' · ')||'无属性加成';
+const statsText=it=>{
+ const parts=['atk:'+it.atk,'def:'+it.def,'luck:'+it.luck].filter(x=>!x.endsWith(':0')).map(x=>({atk:'攻击 +',def:'防御 +',luck:'幸运 +'})[x.split(':')[0]]+x.split(':')[1]);
+ const g=it.growth;if(g&&state?.growthLabels){const label=state.growthLabels[g.stat]||g.stat;if(g.chance)parts.push(`${label}升级概率 +${Math.round(g.chance*100)}%`);if(g.amount)parts.push(`${label}升级点数 +${g.amount}`);}
+ return parts.join(' · ')||'无属性加成';
+};
+const growthEffectText=g=>{const label=state?.growthLabels?.[g.stat]||g.stat;const p=[];if(g.chance)p.push(`升级触发概率 +${Math.round(g.chance*100)}%`);if(g.amount)p.push(`每次增长点数 +${g.amount}`);return `${label} · ${p.join('、')||'无'}`;};
 const fusionFee=tier=>Math.max(10,Math.round(20*Math.pow(1.22,tier)/5)*5);
 function setNotice(text){notice=text;$('game-feedback').textContent=text;}
 let appearance={persona:'mythra',outfit:'default'};
@@ -255,7 +262,7 @@ function renderItemModal(sel){
  const worn=!consumable&&Object.values(state.equipment).some(e=>e?.uid===sel.uid);
  const meta=consumable
   ? `<span>类别 ${escapeHtml(state.itemKinds[sel.kind]||sel.kind)}</span><span>等级 Lv.${sel.levelReq||1}</span><span>效果 ${escapeHtml(effectText(sel.effect)||'无')}</span>`
-  : `<span>部位 ${escapeHtml(state.slots[sel.slot]||'')}</span><span>需要 Lv.${sel.levelReq||1}</span><span>属性 ${escapeHtml(statsText(sel))}</span>`;
+  : `<span>部位 ${escapeHtml(state.slots[sel.slot]||'')}</span><span>需要 Lv.${sel.levelReq||1}</span><span>属性 ${escapeHtml(statsText(sel))}</span>${sel.growth?`<span class="growth-tag">成长：${escapeHtml(growthEffectText(sel.growth))}</span>`:''}`;
  const count=(sel.count||1)>1?`<span class="stack-count">持有 ×${sel.count}</span>`:'';
  const actions=[];
  if(consumable)actions.push(`<button data-action="use" data-uid="${sel.uid}">使用 1 个</button>`);
@@ -364,10 +371,16 @@ function renderInventory(){
  const st=state.stats||{atk:state.atk||0,def:0,luck:0,power:state.power||0};
  const pet=pendingPetState||{};
  const statRow=(label,value,extra='')=>`<div class="stat-row"><span>${label}</span><b>${value}</b>${extra}</div>`;
+ const growth=state.growth||{hp:0,atk:0,def:0,luck:0};
+ const gb=state.growthBonuses||{};
+ const labels=state.growthLabels||{};
+ const growthRow=k=>{const g=gb[k]||{chance:0,amount:0};const extra=[g.chance?`概+${Math.round(g.chance*100)}%`:'',g.amount?`点+${g.amount}`:''].filter(Boolean).join(' ');return statRow(`${labels[k]||k}成长`,`+${growth[k]||0}`,extra?`<em class="growth-bonus">${extra}</em>`:'');};
  const charPanel=`<aside class="char-panel">
-  <div class="char-head"><span class="char-avatar">${escapeHtml(state.rankName||'Tier 1')}</span><div><b>Lv.${state.level}/${state.maxLevel}</b><small>${escapeHtml(state.slots.weapon)} · ${escapeHtml(state.slots.armor)} · ${escapeHtml(state.slots.accessory)}</small></div></div>
+  <div class="char-head"><span class="char-avatar">${escapeHtml(state.rankName||'Tier 1')}</span><div><b>Lv.${state.level}/${state.maxLevel}</b><small>${SLOT_KEYS.map(s=>escapeHtml(state.slots[s]||'')).join(' · ')}</small></div></div>
   <div class="section-title">基础属性</div>
-  ${statRow('攻击力',st.atk)}${statRow('防御力',st.def)}${statRow('幸运值',st.luck)}${statRow('战力',st.power)}
+  ${statRow('生命上限',st.hp??100)}${statRow('攻击力',st.atk)}${statRow('防御力',st.def)}${statRow('幸运值',st.luck)}${statRow('战力',st.power)}
+  <div class="section-title">成长属性 · 每次升级有概率增长</div>
+  ${GROWTH_KEYS.map(growthRow).join('')}
   <div class="section-title">当前状态</div>
   ${statRow('饱食度',pet.satiety??'—')}${statRow('心情值',pet.mood??'—')}${statRow('精力值',pet.energy??'—')}${statRow('血量',pet.hp??'—')}
   <div class="section-title">装备加成</div>
@@ -407,7 +420,7 @@ function renderShop(){
   const badge=locked?'锁定':poor?'买不起':shopAffordable(it)?'可购买':'';
   const meta=consumable?`<span>${escapeHtml(state.itemKinds[it.kind]||it.kind)}</span><span>${escapeHtml(effectText(it.effect))}</span>`:
    `<span>${escapeHtml(state.slots[it.slot]||'')}</span><span>Lv.${it.levelReq}+ · ${escapeHtml(state.rarities?.[it.rarity]?.name||it.rarity)}</span><span>${escapeHtml(statsText(it))}</span>`;
-  return `<div class="card with-thumb${locked?' shop-locked':''}">${thumb(it)}<div class="card-body"><div class="card-head"><b>${escapeHtml(it.name)}</b>${rarityTag(it.rarity)}${badge?`<em class="shop-badge ${locked?'b-lock':poor?'b-poor':'b-ok'}">${badge}</em>`:''}</div>
+  return `<div class="card with-thumb${locked?' shop-locked':''}">${thumb(it)}<div class="card-body"><div class="card-head"><b>${escapeHtml(it.name)}</b>${it.growth?'<em class="growth-mark">成长</em>':''}${rarityTag(it.rarity)}${badge?`<em class="shop-badge ${locked?'b-lock':poor?'b-poor':'b-ok'}">${badge}</em>`:''}</div>
    <div class="meta-row">${meta}</div>
    <button data-action="buy" data-uid="${it.uid}" ${locked||poor?'disabled':''}>${locked?`需要 Lv.${it.levelReq}`:poor?'金币不足':`购买 ${it.price} 金`}</button>
    ${consumable?`<button class="tiny ghost" data-action="buy-stack" data-uid="${it.uid}" data-amount="10" ${locked?'disabled':''}>买 10</button><button class="tiny ghost" data-action="buy-stack" data-uid="${it.uid}" data-amount="99" ${locked?'disabled':''}>买 99</button>`:''}</div></div>`;
