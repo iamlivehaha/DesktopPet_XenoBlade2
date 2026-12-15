@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id);
 const SLOT_KEYS=['weapon','armor','accessory','ring','bracelet'];
 const GROWTH_KEYS=['hp','atk','def','luck'];
+// 已穿戴的装备仍在 inventory 中，但在背包格子与融合材料中应排除
+const wornUids=()=>new Set(Object.values(state?.equipment||{}).filter(Boolean).map(e=>e.uid||e));
 let state=null,pendingPetState=null,currentTab='dungeons',shopFilter='',shopSort='recommend',shopSlot='',shopRarity='',shopKeyword='',shopOnlyAffordable=false,fusionSelection=[],fusionGroup=null,fuseOpen=false,fuseResult=null,bagPage=0,dungeonPage=null,dungeonCollapsed=false,selectedItem=null,detailOpen=false,busy=false,notice='选择副本开始练级，赚取金币与装备。',timer=null;
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rarityTag=r=>`<span class="rarity-label r-${escapeHtml(r)}">${escapeHtml(state?.rarities?.[r]?.name||r)}</span>`;
@@ -267,7 +269,7 @@ function renderItemModal(sel){
  const actions=[];
  if(consumable)actions.push(`<button data-action="use" data-uid="${sel.uid}">使用 1 个</button>`);
  else actions.push(`<button data-action="${worn?'unequip-slot':'equip'}" data-uid="${sel.uid}" data-slot="${sel.slot}" ${!worn&&state.level<(sel.levelReq||1)?'disabled':''}>${worn?'卸下':'装备'}</button>`);
- const selectable=!consumable&&state.fusion?.[sel.rarity];
+ const selectable=!consumable&&!worn&&state.fusion?.[sel.rarity];
  if(selectable)actions.push(`<button class="ghost ${fusionSelection.includes(sel.uid)?'active':''}" data-action="fuse-select" data-uid="${sel.uid}">${fusionSelection.includes(sel.uid)?'已选材料':'选为材料'}</button>`);
  actions.push(`<button class="ghost" data-action="sell-one" data-uid="${sel.uid}">出售 1 个</button>`);
  actions.push(`<button class="danger" data-action="sell" data-uid="${sel.uid}">出售全部${(sel.count||1)>1?` ×${sel.count}`:''}</button>`);
@@ -292,8 +294,9 @@ function renderDropChest(){
 }
 function fusionGroups(){
  if(!state)return [];
- const map=new Map();
+ const map=new Map(),worn=wornUids();
  for(const it of state.inventory||[]){
+  if(worn.has(it.uid))continue;
   if(it?.kind!=='equipment'||!state.fusion?.[it.rarity])continue;
   const key=`${it.slot}|${it.tier??0}|${it.rarity}`;
   if(!map.has(key))map.set(key,{key,slot:it.slot,tier:it.tier??0,rarity:it.rarity,rule:state.fusion[it.rarity],fee:fusionFee(it.tier??0),items:[]});
@@ -346,7 +349,8 @@ function renderInventory(){
  }).join('');
  const bagInfo=state.bag||{pages:3,maxPages:10,perPage:30,cols:5,capacity:90,used:state.inventory.length};
  if(bagPage>=bagInfo.pages)bagPage=0;
- const pageItems=state.inventory.slice(bagPage*bagInfo.perPage,(bagPage+1)*bagInfo.perPage);
+ const worn=wornUids(),bagItems=(state.inventory||[]).filter(it=>!worn.has(it.uid));
+ const pageItems=bagItems.slice(bagPage*bagInfo.perPage,(bagPage+1)*bagInfo.perPage);
  const cells=[];
  for(let i=0;i<bagInfo.perPage;i++){
   const it=pageItems[i];
@@ -359,7 +363,8 @@ function renderInventory(){
  const bagGrid=`<div class="bag-grid">${cells.join('')}</div>`;
  const pageBtns=Array.from({length:bagInfo.pages},(_,p)=>`<button class="page-btn ${p===bagPage?'active':''}" data-action="bag-page" data-page="${p}">${p+1}</button>`).join('');
  const expand=bagInfo.pages<bagInfo.maxPages?`<button class="tiny" data-action="bag-expand" ${state.gold<bagInfo.expandCost?'disabled':''}>扩容 +1 页（${bagInfo.expandCost} 金）</button>`:`<span class="bag-max">已达最大 ${bagInfo.maxPages} 页</span>`;
- const bagBar=`<div class="bag-toolbar"><div class="bag-pages">${pageBtns}</div><div class="bag-expand">${expand}<span>容量 ${bagInfo.used}/${bagInfo.capacity} · 最多 ${bagInfo.maxPages} 页</span></div></div>`;
+ const wornCount=worn.size;
+ const bagBar=`<div class="bag-toolbar"><div class="bag-pages">${pageBtns}</div><div class="bag-expand">${expand}<span>背包 ${bagItems.length}/${bagInfo.capacity}${wornCount?` · 已穿戴 ${wornCount} 件`:''} · 最多 ${bagInfo.maxPages} 页</span></div></div>`;
  const sel=state.inventory.find(i=>i.uid===selectedItem);
  const a=state.inventory.find(i=>fusionSelection[0]===i.uid),b=state.inventory.find(i=>fusionSelection[1]===i.uid);
  const auto=state.autoUse||{enabled:false,thresholds:{mood:35,energy:30,hp:40}};
@@ -488,6 +493,7 @@ function handleGameClick(e){
  if(action==='sell-one')run(()=>window.gameHost.sell(uid,1),res=>`出售成功：+${res.gold} 金。`);
  if(action==='use')run(()=>window.gameHost.use(uid),res=>res.say||`已使用${res.item.name}。`);
  if(action==='fuse-select'){
+  if(wornUids().has(uid)){setNotice('已穿戴的装备不能作为融合材料，请先卸下。');paint();return;}
   const item=state?.inventory?.find(i=>i.uid===uid),key=item?`${item.slot}|${item.tier??0}|${item.rarity}`:null;
   if(key&&fusionGroup&&fusionGroup!==key){fusionSelection=[uid];fusionGroup=key;}
   else if(fusionSelection.includes(uid))fusionSelection=fusionSelection.filter(x=>x!==uid);
@@ -496,6 +502,7 @@ function handleGameClick(e){
   detailOpen=false;selectedItem=null;fuseOpen=true;paint();return;
  }
  if(action==='fuse-pick'){
+  if(wornUids().has(uid)){setNotice('已穿戴的装备不能作为融合材料，请先卸下。');paint();return;}
   const item=state?.inventory?.find(i=>i.uid===uid),key=item?`${item.slot}|${item.tier??0}|${item.rarity}`:null;
   if(key&&fusionGroup&&fusionGroup!==key){fusionSelection=[uid];fusionGroup=key;}
   else if(fusionSelection.includes(uid))fusionSelection=fusionSelection.filter(x=>x!==uid);
@@ -549,7 +556,7 @@ for(const id of ['item-modal','fuse-modal','fuse-result-modal']){
  });
 }
 $('close').addEventListener('click',()=>window.gameHost.close());
-window.gameHost.onChange(next=>{state=next;fusionSelection=fusionSelection.filter(uid=>state?.inventory?.some(i=>i.uid===uid)).slice(0,2);if(!fusionSelection.length)fusionGroup=null;if(selectedItem&&!state?.inventory?.some(i=>i.uid===selectedItem)){selectedItem=null;detailOpen=false;}if(next?.activeRun){if(battle?.id!==next.activeRun.id)startBattle(next);}else if(battle||battleStartingId)stopBattle();paint();});
+window.gameHost.onChange(next=>{state=next;const worn=wornUids();fusionSelection=fusionSelection.filter(uid=>state?.inventory?.some(i=>i.uid===uid&&!worn.has(uid))).slice(0,2);if(!fusionSelection.length)fusionGroup=null;if(selectedItem&&!state?.inventory?.some(i=>i.uid===selectedItem)){selectedItem=null;detailOpen=false;}if(next?.activeRun){if(battle?.id!==next.activeRun.id)startBattle(next);}else if(battle||battleStartingId)stopBattle();paint();});
 window.gameHost.onEvent(value=>{
  if(value.type==='outfit-change'||value.type==='persona-change')refreshAppearance();
  if(value.type==='game:reward'){stopBattle();setNotice(value.say||'副本结算完成！');}
