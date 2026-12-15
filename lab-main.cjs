@@ -1121,6 +1121,31 @@ app.whenReady().then(async()=>{
    &&['common','uncommon'].includes(fuseResult.rarity)&&fuseResult.fee>0
    &&fuseResult.goldAfter===fuseResult.goldBefore-fuseResult.fee
    &&(fuseResult.wornInFuse||[]).length===0;
+  // 自动融合：买入多组同类装备，触发自动循环融合，验证背包减少且产生融合记录
+  const autoFuseCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
+   await window.gameHost.grantGold(20000);
+   // 买入8把同类武器，凑出4组可融合材料
+   for(let i=0;i<8;i++)await window.gameHost.buy('shop-weapon-0-g0');
+   const beforeBag=(await window.gameHost.read()).inventory.length;
+   document.querySelector('button[data-action="fuse-open"]')?.click();
+   await new Promise(r=>setTimeout(r,80));
+   const modal=document.getElementById('fuse-modal');
+   const runBtn=modal.querySelector('button[data-action="fuse-auto-run"]');
+   if(!runBtn||runBtn.disabled)return {error:'no auto-run button',beforeBag};
+   runBtn.click();
+   // 等待自动融合循环结束（弹窗出现"结束"提示或停止按钮消失）
+   let stopped=false,rounds=0;
+   for(let i=0;i<120;i++){
+    await new Promise(r=>setTimeout(r,200));
+    const fb=document.getElementById('game-feedback');
+    if(fb&&fb.textContent.includes('自动融合结束')){stopped=true;break;}
+    if(!document.getElementById('fuse-modal').hidden){rounds++;}
+   }
+   const after=await window.gameHost.read();
+   return {beforeBag,afterBag:after.inventory.length,stopped,rounds,
+    goldAfter:after.gold};
+  })()`).catch(e=>({error:String(e)}));
+  const autoFusePassed=Boolean(autoFuseCheck.stopped)&&autoFuseCheck.afterBag<autoFuseCheck.beforeBag;
   const resumeStart=await gameWindow.webContents.executeJavaScript(`(async()=>{const g=await window.gameHost.startRun('dungeon-1');return {id:g.activeRun?.id};})()`).catch(e=>({error:String(e)}));
   const growthBefore=(await readGame()).growth;
   await gameWindow.webContents.executeJavaScript('window.gameHost.grantExp(600)');await sleep(150);
@@ -1165,7 +1190,7 @@ app.whenReady().then(async()=>{
    &&(!runCostCheck.active||runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
     &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
     &&runCostCheck.after.hp<=runCostCheck.before.hp);
-  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
+  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,autoFuseCheck,autoFusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
    passed:themePassed&&gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
     &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
@@ -1181,7 +1206,7 @@ app.whenReady().then(async()=>{
    &&charPanelCheck.hasHpRow&&charPanelCheck.growthRows===4&&charPanelCheck.equipSlots===5&&wornHiddenPassed&&gameDraggable
     &&battleValid&&slashSeen.seen&&attackFramesSeen&&enemyLevelOk&&enemyAttackPassed&&enemyStatsOk&&ultimatePassed&&attackSetsPassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
     &&cycleButtonExists&&cycleState.cycle.enabled===true&&cycleState.cycle.id==='dungeon-1'
-    &&consumablePassed&&growthGearPassed&&growthPassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};
+    &&consumablePassed&&growthGearPassed&&growthPassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&autoFusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};
   result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&result.bodyClick.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed);
   fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));app.exit(result.success?0:1);
  }catch(error){fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify({success:false,error:String(error),errors},null,2));console.error(error);app.exit(1);}

@@ -4,7 +4,7 @@ const SLOT_KEYS=['weapon','armor','accessory','ring','bracelet'];
 const GROWTH_KEYS=['hp','atk','def','luck'];
 // 已穿戴的装备仍在 inventory 中，但在背包格子与融合材料中应排除
 const wornUids=()=>new Set(Object.values(state?.equipment||{}).filter(Boolean).map(e=>e.uid||e));
-let state=null,pendingPetState=null,currentTab='dungeons',shopFilter='',shopSort='recommend',shopSlot='',shopRarity='',shopKeyword='',shopOnlyAffordable=false,fusionSelection=[],fusionGroup=null,fuseOpen=false,fuseResult=null,bagPage=0,dungeonPage=null,dungeonCollapsed=false,selectedItem=null,detailOpen=false,busy=false,notice='选择副本开始练级，赚取金币与装备。',timer=null;
+let state=null,pendingPetState=null,currentTab='dungeons',shopFilter='',shopSort='recommend',shopSlot='',shopRarity='',shopKeyword='',shopOnlyAffordable=false,fusionSelection=[],fusionGroup=null,fuseOpen=false,fuseResult=null,autoFuse=false,autoFuseLog=null,bagPage=0,dungeonPage=null,dungeonCollapsed=false,selectedItem=null,detailOpen=false,busy=false,notice='选择副本开始练级，赚取金币与装备。',timer=null;
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rarityTag=r=>`<span class="rarity-label r-${escapeHtml(r)}">${escapeHtml(state?.rarities?.[r]?.name||r)}</span>`;
 const thumb=it=>{
@@ -317,6 +317,26 @@ function fusionGroups(){
  }
  return [...map.values()].filter(g=>g.items.length>=2);
 }
+// 自动融合：开启后循环选材并执行融合，直到无可融合材料、金币不足或手动关闭
+async function autoFuseLoop(){
+ if(!autoFuse||busy||!fuseOpen)return;
+ const groups=fusionGroups();
+ const group=groups.find(g=>state.gold>=g.fee);
+ if(!group){
+  autoFuseLog={...(autoFuseLog||{ok:0,fail:0,results:[]}),stopped:'无可融合材料或金币不足'};
+  autoFuse=false;setNotice('自动融合结束：无可融合材料或金币不足。');paint();return;
+ }
+ const [a,b]=group.items.slice(0,2);
+ await run(()=>window.gameHost.fuse(a.uid,b.uid),res=>{
+  autoFuseLog=autoFuseLog||{ok:0,fail:0,results:[]};
+  if(res.success)autoFuseLog.ok++;else autoFuseLog.fail++;
+  autoFuseLog.results.push(res.item.name);
+  fuseResult={success:res.success,item:res.item,fee:res.fee,materials:res.materials,rule:state.fusion?.[res.materials?.[0]?.rarity]};
+  fusionSelection=[];fusionGroup=null;
+  return `${res.success?'融合成功':'未升阶'}：获得 ${res.item.name}`;
+ });
+ if(autoFuse&&fuseOpen)autoFuseLoop();
+}
 function renderFuseModal(){
  const root=$('fuse-modal');if(!root)return;
  if(!fuseOpen||!state){root.hidden=true;root.innerHTML='';return;}
@@ -329,11 +349,13 @@ function renderFuseModal(){
    <span>成功率 ${Math.round(g.rule.chance*100)}% → ${escapeHtml(state.rarities[g.rule.to]?.name||g.rule.to)} · 费用 ${g.fee} 金${state.gold<g.fee?' · 金币不足':''}</span></div>
   <div class="fuse-options">${g.items.map(it=>`<button class="fuse-option ${fusionSelection.includes(it.uid)?'selected':''}" data-action="fuse-pick" data-uid="${it.uid}">${thumb(it)}<span>${escapeHtml(it.name)}</span><em>${escapeHtml(statsText(it))}</em></button>`).join('')}</div>
  </div>`).join(''):'<div class="empty-bag">没有可融合的装备：需要同部位、同 Tier、同稀有度的两件装备。</div>';
+ const canFuse=groups.some(g=>state.gold>=g.fee);
+ const autoPanel=autoFuse?`<div class="fuse-autorun"><b>自动融合进行中</b><span>成功 ${autoFuseLog?.ok||0} · 未升阶 ${autoFuseLog?.fail||0}${autoFuseLog?.stopped?` · ${escapeHtml(autoFuseLog.stopped)}`:''}</span><span class="fuse-autorun-list">${(autoFuseLog?.results||[]).slice(-6).map(escapeHtml).join('、')}</span><button class="tiny ghost" data-action="fuse-auto-stop">停止</button></div>`:'';
  root.innerHTML=`<div class="card fuse-dialog">
   <button class="item-modal-close" data-action="fuse-modal-close" aria-label="关闭融合选项">×</button>
   <div class="fuse-dialog-head">装备融合 · 选择两件材料</div>
   <div class="fuse-rule">同部位 · 同 Tier · 同稀有度 · 消耗两件材料并支付手续费</div>
-  <div class="fuse-auto"><button class="tiny" data-action="fuse-auto" ${groups.some(g=>state.gold>=g.fee)?'':'disabled'}>自动选择一组材料</button><span>已选：${a?escapeHtml(a.name):'未选'} + ${b?escapeHtml(b.name):'未选'}</span></div>
+  ${autoPanel||`<div class="fuse-auto"><button class="tiny" data-action="fuse-auto" ${canFuse?'':'disabled'}>自动选择一组材料</button><button class="tiny ghost" data-action="fuse-auto-run" ${canFuse?'':'disabled'}>自动融合</button><span>已选：${a?escapeHtml(a.name):'未选'} + ${b?escapeHtml(b.name):'未选'}</span></div>`}
   <div class="fuse-groups">${groupHtml}</div>
   <div class="fuse-dialog-actions"><button data-action="fuse-start" ${canStart?'':'disabled'}>开始融合</button><button class="ghost" data-action="fuse-clear">清除选择</button></div>
  </div>`;
@@ -477,7 +499,7 @@ $('tabs').addEventListener('click',e=>{
  currentTab=btn.dataset.tab;
  if(currentTab!=='inventory'){
   if(detailOpen){detailOpen=false;selectedItem=null;renderItemModal(null);}
-  if(fuseOpen){fuseOpen=false;renderFuseModal();}
+  if(fuseOpen){autoFuse=false;fuseOpen=false;renderFuseModal();}
   if(fuseResult){fuseResult=null;renderFuseResultModal();}
  }
  for(const b of $('tabs').querySelectorAll('button'))b.classList.toggle('active',b===btn);
@@ -496,7 +518,7 @@ function handleGameClick(e){
  if(action==='collect-drop')run(()=>window.gameHost.collectDrop(),res=>`拾取成功：${res.item.name} 已放入背包。`);
  if(action==='ultimate'){castUltimate();return;}
  if(action==='fuse-open'){detailOpen=false;selectedItem=null;fuseOpen=true;paint();return;}
- if(action==='fuse-modal-close'){fuseOpen=false;paint();return;}
+ if(action==='fuse-modal-close'){autoFuse=false;fuseOpen=false;paint();return;}
  if(action==='fuse-result-close'){fuseResult=null;paint();return;}
  if(action==='start')run(()=>window.gameHost.startRun(id),res=>{startBattle(res);return '副本开始，奔跑遇敌中…';});
  if(action==='cycle')run(()=>window.gameHost.setCycle(true,id),'已设为循环挑战副本，完成后自动继续。');
@@ -528,6 +550,14 @@ function handleGameClick(e){
   if(group){fusionSelection=group.items.slice(0,2).map(i=>i.uid);fusionGroup=group.key;}
   else setNotice('没有可自动选择的融合材料，或金币不足。');
   paint();return;
+ }
+ if(action==='fuse-auto-run'){
+  if(busy)return;
+  autoFuse=true;autoFuseLog={ok:0,fail:0,results:[]};fusionSelection=[];fusionGroup=null;
+  setNotice('开始自动融合…');paint();autoFuseLoop();return;
+ }
+ if(action==='fuse-auto-stop'){
+  autoFuse=false;setNotice('已停止自动融合。');paint();return;
  }
  if(action==='fuse-clear'){fusionSelection=[];fusionGroup=null;paint();return;}
  if(action==='bag-empty'){closeItemModal();return;}
@@ -561,7 +591,7 @@ for(const id of ['item-modal','fuse-modal','fuse-result-modal']){
  $(id).addEventListener('click',e=>{
   if(e.target===$(id)){
    if(id==='item-modal')closeItemModal();
-   else if(id==='fuse-modal'){fuseOpen=false;paint();}
+   else if(id==='fuse-modal'){autoFuse=false;fuseOpen=false;paint();}
    else {fuseResult=null;paint();}
    return;
   }

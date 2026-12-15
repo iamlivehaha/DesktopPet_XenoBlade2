@@ -132,6 +132,10 @@ html[data-outfit="new"][data-persona="pyra"] .battle-sky{background:linear-gradi
 .fuse-rule{font-size:10px;color:var(--muted);margin:4px 0 10px}
 .fuse-auto{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-bottom:9px;border-radius:8px;background:var(--accent-soft);font-size:10px;color:var(--muted)}
 .fuse-auto button{white-space:nowrap}
+.fuse-autorun{display:flex;align-items:center;gap:8px;padding:9px 11px;margin-bottom:10px;border-radius:9px;background:var(--gold-bg);border:1px solid var(--gold);font-size:11px;color:var(--text);flex-wrap:wrap}
+.fuse-autorun b{color:var(--gold);font-weight:800}
+.fuse-autorun>span{color:var(--muted);font-size:10px}
+.fuse-autorun-list{flex:1 1 100%;font-size:9px;color:var(--small);max-height:40px;overflow-y:auto}
 .fuse-groups{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .fuse-group{padding:9px 10px;border:1px solid var(--card-border);border-radius:8px}
 .fuse-group-head{display:flex;flex-direction:column;gap:3px;margin-bottom:7px;font-size:11px}
