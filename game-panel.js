@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const SLOT_KEYS=['weapon','armor','accessory'];
-let state=null,pendingPetState=null,currentTab='dungeons',shopFilter='',fusionSelection=[],fusionGroup=null,fuseOpen=false,fuseResult=null,bagPage=0,dungeonPage=null,dungeonCollapsed=false,selectedItem=null,detailOpen=false,busy=false,notice='选择副本开始练级，赚取金币与装备。',timer=null;
+let state=null,pendingPetState=null,currentTab='dungeons',shopFilter='',shopSort='recommend',shopSlot='',shopRarity='',shopKeyword='',shopOnlyAffordable=false,fusionSelection=[],fusionGroup=null,fuseOpen=false,fuseResult=null,bagPage=0,dungeonPage=null,dungeonCollapsed=false,selectedItem=null,detailOpen=false,busy=false,notice='选择副本开始练级，赚取金币与装备。',timer=null;
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rarityTag=r=>`<span class="rarity-label r-${escapeHtml(r)}">${escapeHtml(state?.rarities?.[r]?.name||r)}</span>`;
 const thumb=it=>{
@@ -378,19 +378,54 @@ function renderInventory(){
  renderItemModal(sel);
  const toggle=$('auto-use-toggle');if(toggle)toggle.addEventListener('change',()=>run(()=>window.gameHost.setAutoUse(toggle.checked),toggle.checked?'已开启自动使用道具':'已关闭自动使用道具'));
 }
+const SHOP_SORTS=[['recommend','推荐'],['level','等级需求'],['price-asc','价格↑'],['price-desc','价格↓'],['rarity','稀有度'],['power','战力']];
+const shopPower=it=>it.kind==='equipment'?['atk','def','luck'].reduce((n,k)=>n+(Number(it[k])||0),0):Object.values(it.effect||{}).reduce((n,v)=>n+(Number(v)||0),0);
+const shopAffordable=it=>state.level>=it.levelReq&&state.gold>=it.price;
+const shopRank=r=>['common','uncommon','rare','epic','legendary'].indexOf(r);
+function shopCompare(a,b){
+ switch(shopSort){
+  case 'level':return a.levelReq-b.levelReq||a.price-b.price;
+  case 'price-asc':return a.price-b.price||a.levelReq-b.levelReq;
+  case 'price-desc':return b.price-a.price||a.levelReq-b.levelReq;
+  case 'rarity':return shopRank(b.rarity)-shopRank(a.rarity)||b.price-a.price;
+  case 'power':return shopPower(b)-shopPower(a)||a.price-b.price;
+  default:return (shopAffordable(b)?1:0)-(shopAffordable(a)?1:0)||a.levelReq-b.levelReq||a.price-b.price;
+ }
+}
 function renderShop(){
- const list=state.shop.filter(it=>!shopFilter||it.kind===shopFilter);
+ let list=state.shop.filter(it=>!shopFilter||it.kind===shopFilter);
+ // 装备二级分类：按部位
+ if(shopSlot)list=list.filter(it=>it.kind==='equipment'&&it.slot===shopSlot);
+ if(shopRarity)list=list.filter(it=>it.rarity===shopRarity);
+ const kw=shopKeyword.trim().toLowerCase();
+ if(kw)list=list.filter(it=>it.name.toLowerCase().includes(kw));
+ const total=list.length,available=list.filter(shopAffordable).length;
+ if(shopOnlyAffordable)list=list.filter(shopAffordable);
+ list=list.slice().sort(shopCompare);
  const cards=list.map(it=>{
   const locked=state.level<it.levelReq,poor=state.gold<it.price,consumable=it.kind!=='equipment';
+  const badge=locked?'锁定':poor?'买不起':shopAffordable(it)?'可购买':'';
   const meta=consumable?`<span>${escapeHtml(state.itemKinds[it.kind]||it.kind)}</span><span>${escapeHtml(effectText(it.effect))}</span>`:
-   `<span>${escapeHtml(state.slots[it.slot]||'')}</span><span>Lv.${it.levelReq}+ · ${escapeHtml(it.rarity==='common'?'普通':it.rarity)}</span><span>${escapeHtml(statsText(it))}</span>`;
-  return `<div class="card with-thumb">${thumb(it)}<div class="card-body"><div class="card-head"><b>${escapeHtml(it.name)}</b>${rarityTag(it.rarity)}</div>
+   `<span>${escapeHtml(state.slots[it.slot]||'')}</span><span>Lv.${it.levelReq}+ · ${escapeHtml(state.rarities?.[it.rarity]?.name||it.rarity)}</span><span>${escapeHtml(statsText(it))}</span>`;
+  return `<div class="card with-thumb${locked?' shop-locked':''}">${thumb(it)}<div class="card-body"><div class="card-head"><b>${escapeHtml(it.name)}</b>${rarityTag(it.rarity)}${badge?`<em class="shop-badge ${locked?'b-lock':poor?'b-poor':'b-ok'}">${badge}</em>`:''}</div>
    <div class="meta-row">${meta}</div>
    <button data-action="buy" data-uid="${it.uid}" ${locked||poor?'disabled':''}>${locked?`需要 Lv.${it.levelReq}`:poor?'金币不足':`购买 ${it.price} 金`}</button>
    ${consumable?`<button class="tiny ghost" data-action="buy-stack" data-uid="${it.uid}" data-amount="10" ${locked?'disabled':''}>买 10</button><button class="tiny ghost" data-action="buy-stack" data-uid="${it.uid}" data-amount="99" ${locked?'disabled':''}>买 99</button>`:''}</div></div>`;
  }).join('');
  const tabs=Object.entries(state.itemKinds).map(([key,name])=>`<button class="shop-tab ${shopFilter===key?'active':''}" data-shop-kind="${key}">${escapeHtml(name)}</button>`).join('');
- $('tab-shop').innerHTML=`<div class="section-title">商店 · 普通/精良可购买 · 稀有及以上仅副本掉落 · 装备出售回收三成</div><div class="shop-tabs"><button class="shop-tab ${!shopFilter?'active':''}" data-shop-kind="">全部</button>${tabs}</div>${cards||'<div class="empty-bag">该分类暂无商品。</div>'}`;
+ const slotTabs=Object.entries(state.slots).map(([key,name])=>`<button class="shop-tab shop-subtab ${shopSlot===key?'active':''}" data-shop-slot="${key}">${escapeHtml(name)}</button>`).join('');
+ const rarities=['common','uncommon'].filter(r=>state.rarities?.[r]).map(r=>`<button class="shop-tab shop-subtab ${shopRarity===r?'active':''}" data-shop-rarity="${r}">${escapeHtml(state.rarities[r].name)}</button>`).join('');
+ const showSub=!shopFilter||shopFilter==='equipment';
+ const sortTabs=SHOP_SORTS.map(([key,name])=>`<button class="shop-sort ${shopSort===key?'active':''}" data-shop-sort="${key}">${escapeHtml(name)}</button>`).join('');
+ const subBar=showSub?`<div class="shop-subrow"><span class="shop-sublabel">部位</span><button class="shop-tab shop-subtab ${!shopSlot?'active':''}" data-shop-slot="">全部</button>${slotTabs}<span class="shop-sublabel">品质</span><button class="shop-tab shop-subtab ${!shopRarity?'active':''}" data-shop-rarity="">全部</button>${rarities}</div>`:'';
+ $('tab-shop').innerHTML=`<div class="section-title">商店 · 普通/精良可购买 · 稀有及以上仅副本掉落 · 装备出售回收三成</div>
+  <div class="shop-tabs"><button class="shop-tab ${!shopFilter?'active':''}" data-shop-kind="">全部</button>${tabs}</div>
+  ${subBar}
+  <div class="shop-toolbar"><div class="shop-sorts">排序 ${sortTabs}</div>
+   <div class="shop-tool-actions"><input class="shop-search" type="search" data-shop-search value="${escapeHtml(shopKeyword)}" placeholder="搜索商品名…">
+   <label class="shop-toggle"><input type="checkbox" data-shop-affordable ${shopOnlyAffordable?'checked':''}> 仅看可买</label></div></div>
+  <div class="shop-count">共 ${total} 件 · 当前可购买 ${available} 件${list.length!==total?` · 显示 ${list.length} 件`:''}</div>
+  ${cards||'<div class="empty-bag">该筛选下暂无商品，试试调整分类或排序。</div>'}`;
 }
 function paint(){
  if(!state)return;
@@ -418,7 +453,10 @@ $('tabs').addEventListener('click',e=>{
  for(const p of document.querySelectorAll('.tab-panel'))p.classList.toggle('active',p.id===`tab-${currentTab}`);
 });
 function handleGameClick(e){
- const tab=e.target.closest('button[data-shop-kind]');if(tab){shopFilter=tab.dataset.shopKind;renderShop();return;}
+ const tab=e.target.closest('button[data-shop-kind]');if(tab){shopFilter=tab.dataset.shopKind;shopSlot='';shopRarity='';renderShop();return;}
+ const slotTab=e.target.closest('button[data-shop-slot]');if(slotTab){shopSlot=slotTab.dataset.shopSlot;renderShop();return;}
+ const rar=e.target.closest('button[data-shop-rarity]');if(rar){shopRarity=rar.dataset.shopRarity;renderShop();return;}
+ const sort=e.target.closest('button[data-shop-sort]');if(sort){shopSort=sort.dataset.shopSort;renderShop();return;}
  const b=e.target.closest('button[data-action]');if(!b)return;
  const {action,uid,id,slot}=b.dataset;
  if(action==='modal-close'){closeItemModal();return;}
@@ -474,6 +512,17 @@ function handleGameClick(e){
  if(action==='unequip-slot')run(()=>window.gameHost.unequip(slot),'已卸下装备。');
 }
 $('game-main').addEventListener('click',handleGameClick);
+$('game-main').addEventListener('change',e=>{
+ if(e.target.matches('[data-shop-affordable]')){shopOnlyAffordable=e.target.checked;renderShop();}
+});
+$('game-main').addEventListener('input',e=>{
+ if(e.target.matches('[data-shop-search]')){
+  shopKeyword=e.target.value;
+  renderShop();
+  const box=$('tab-shop').querySelector('[data-shop-search]');
+  if(box){box.focus();box.setSelectionRange(shopKeyword.length,shopKeyword.length);}
+ }
+});
 $('drop-chest').addEventListener('click',handleGameClick);
 for(const id of ['item-modal','fuse-modal','fuse-result-modal']){
  $(id).addEventListener('click',e=>{
