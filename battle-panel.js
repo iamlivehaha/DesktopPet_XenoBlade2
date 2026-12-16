@@ -4,6 +4,10 @@ const SLOT_KEYS=['weapon','armor','accessory','ring','bracelet'];
 let battle=null,battleFrames=null,battleStartingId=null,appearance={persona:'mythra',outfit:'default'};
 const ULT_MAX=100,ULT_PER_HIT=14,ULT_BOSS_BONUS=10;
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MONSTER_ATTACK_STYLE={slime:'crystal-moth',goblin:'magma-beast',imp:'wraith',golem:'magma-beast',puppet:'astral-sentinel',
+ 'crystal-moth':'crystal-moth','magma-beast':'magma-beast',wraith:'wraith','astral-sentinel':'astral-sentinel',
+ 'boss-forest':'crystal-moth','boss-crystal':'astral-sentinel','boss-ruins':'magma-beast','boss-abyss':'wraith'};
+const monsterStyle=enemy=>MONSTER_ATTACK_STYLE[enemy?.icon]||'crystal-moth';
 const personaAsset=a=>String(a||'').replace('/mythra/',`/${battleFrames?.persona||'mythra'}/`);
 const otherPersonaAsset=a=>{const p=battleFrames?.persona||'mythra';const other=p==='pyra'?'mythra':'pyra';return String(a||'').replace(new RegExp(`/${p}/`),`/${other}/`);};
 
@@ -23,20 +27,40 @@ function showDamage(value,ult=false){const el=$('battle-damage');el.textContent=
 function showHeroDamage(value){const el=$('hero-damage');if(!el)return;el.textContent='-'+value;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
 function enemyCounter(enemy){
  if(!battle||battle.mode!=='slash'||enemy.hp<=0)return;
- const body=$('enemy-body'),actor=$('battle-actor');
- body.classList.remove('counter');void body.offsetWidth;body.classList.add('counter');
- actor.classList.remove('hurt');void actor.offsetWidth;actor.classList.add('hurt');
- battle.timer=setTimeout(()=>{
-  body.classList.remove('counter');actor.classList.remove('hurt');
-  if(!battle||battle.mode!=='slash'||enemy.hp<=0)return;
-  const base=enemy.atk||6,damage=Math.max(1,Math.round(base*(0.7+Math.random()*0.6)));
+ const body=$('enemy-body'),actor=$('battle-actor'),img=$('enemy-img');
+ const baseSrc=img.getAttribute('src')||`assets/monster-icons/${enemy.icon||'slime'}.png`;
+ const attack=battleFrames?.monsters?.[monsterStyle(enemy)]||null;
+ const frames=attack?.frames||[];
+ const damage=Math.max(1,Math.round((enemy.atk||6)*(0.7+Math.random()*0.6)));
+ let index=0,struck=false,aborted=false;
+ body.classList.remove('counter');actor.classList.remove('hurt');void body.offsetWidth;
+ body.classList.add('counter');actor.classList.add('hurt');
+ const strike=()=>{
+  if(struck)return;struck=true;
   window.__battleQA=window.__battleQA||{};window.__battleQA.counterCount=(window.__battleQA.counterCount||0)+1;window.__battleQA.lastHeroDamage=damage;
   window.gameHost.enemyAttack(damage).then(res=>{
    showHeroDamage(res?.damage||damage);
-   if(res?.aborted){stopBattle();return;}
-   battle.timer=setTimeout(()=>{if(battle&&battle.mode==='slash'&&enemy.hp>0)slashOnce(enemy);},420);
+   if(res?.aborted){aborted=true;stopBattle();}
   }).catch(()=>{});
- },260);
+ };
+ const finish=()=>{
+  img.src=baseSrc;body.classList.remove('counter');actor.classList.remove('hurt');
+  if(!battle||battle.mode!=='slash'||enemy.hp<=0||aborted)return;
+  battle.timer=setTimeout(()=>{if(battle&&battle.mode==='slash'&&enemy.hp>0)slashOnce(enemy);},280);
+ };
+ const step=()=>{
+  if(!battle||battle.mode!=='slash'||enemy.hp<=0){finish();return;}
+  if(index>=frames.length){strike();battle.timer=setTimeout(finish,90);return;}
+  const frame=frames[index];
+  if(frame?.asset){
+   img.src=frame.asset;
+   window.__battleQA=window.__battleQA||{};window.__battleQA.enemyAttackFrames=(window.__battleQA.enemyAttackFrames||0)+1;
+  }
+  if(index===attack.hitAt)strike();
+  index++;battle.timer=setTimeout(step,frame?.ms||110);
+ };
+ if(frames.length)battle.timer=setTimeout(step,60);
+ else battle.timer=setTimeout(()=>{strike();battle.timer=setTimeout(finish,180);},260);
 }
 function updateUlt(){
  if(!battle)return;

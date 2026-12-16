@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           @'
-          ## Mythra Desktop Pet v0.2.11
+          ## Mythra Desktop Pet v0.2.12
 
           Windows x64 portable build with adventure progression, dungeon battles and AI equipment icons.
 
@@ -58,6 +58,8 @@ jobs:
           - 20 unique dungeon regions across 5 chapters, each with its own boss and regional enemies
           - Dungeons with running animation, scrolling background, enemy encounters and sword attacks
           - Dungeon battles now run in a standalone draggable floating window instead of inside the handbook
+          - 20 additional themed monsters (80 unique foes) with four 8-frame counterattack animation styles
+          - Hot updates now ship whitelisted art assets, including monster attack frames and icons
           - Auto-fusion loop: batch fuse all eligible equipment with one click
           - Auto-triggered two-character combo ultimate on full charge with doubled damage
           - Enemy HP scales with attack power; bosses have a low rare-equipment drop chance
@@ -66,7 +68,7 @@ jobs:
           - Supports in-app hot update from GitHub Releases
 
           Download `MythraDesktopPet-<tag>-win32-x64.zip`, extract the whole folder and run `MythraDesktopPet.exe`.
-          The packaged app checks GitHub Releases on startup and applies small hot updates (code and configuration) automatically; art/audio asset changes require a full package download.
+          The packaged app checks GitHub Releases on startup and applies small hot updates (code, configuration and whitelisted art assets) automatically; other art/audio asset changes still require a full package download.
           '@ | Out-File -FilePath release-notes.md -Encoding utf8
           $updateAsset = Get-ChildItem -Path dist -Filter 'mythra-update-*.zip' | Select-Object -First 1
           $assets = @($updateAsset.FullName, 'dist/update-manifest.json')

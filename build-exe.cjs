@@ -4,9 +4,10 @@
 // 用法：npm run dist
 const {packager}=require('@electron/packager');
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),{execFileSync}=require('child_process');
+const {normalizedAssetPaths}=require('./updater.cjs');
 
 const ELECTRON_VERSION='39.8.10';
-const APP_VERSION='0.2.11';
+const APP_VERSION='0.2.12';
 
 function findCachedElectronZip(){
   // electron-builder / @electron/get 的默认下载缓存目录。命中时离线打包，
@@ -27,29 +28,46 @@ function findCachedElectronZip(){
   return null;
 }
 function sha256(file){return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');}
+function copyTree(src,dest){
+  fs.mkdirSync(dest,{recursive:true});
+  for(const name of fs.readdirSync(src)){
+    const s=path.join(src,name),d=path.join(dest,name),stat=fs.statSync(s);
+    if(stat.isDirectory())copyTree(s,d);
+    else fs.copyFileSync(s,d);
+  }
+}
 function makeUpdateZip(appDir,outDir){
   const zipFile=path.join(outDir,`mythra-update-${APP_VERSION}.zip`);
   try{fs.unlinkSync(zipFile);}catch{}
   const q=s=>String(s).replace(/'/g,"''");
-  // 只打包运行时文件：排除 .github / 构建脚本 / 开发说明，避免把发布流程文件下发到客户端。
-  const js=`
-    $src='${q(appDir)}'
-    $stage=Join-Path $env:TEMP 'mythra-update-stage'
-    if(Test-Path $stage){Remove-Item -Recurse -Force $stage}
-    New-Item -ItemType Directory -Path $stage | Out-Null
-    Get-ChildItem -LiteralPath $src | Where-Object { $_.Name -notin @('.github','.gitignore','build-exe.cjs','package-lock.json','assets') } | ForEach-Object {
-      Copy-Item -LiteralPath $_.FullName -Destination $stage -Recurse
+  const stage=fs.mkdtempSync(path.join(outDir,'mythra-update-stage-'));
+  const excluded=new Set(['.github','.gitignore','build-exe.cjs','package-lock.json','assets','dist','dist-pack','qa','.git','node_modules']);
+  try{
+    // 只打包运行时文件；美术资源按 updater.cjs 的白名单单独加入，保留 assets/ 层级。
+    for(const name of fs.readdirSync(appDir)){
+      if(excluded.has(name))continue;
+      const s=path.join(appDir,name),d=path.join(stage,name),stat=fs.statSync(s);
+      if(stat.isDirectory())copyTree(s,d);
+      else fs.copyFileSync(s,d);
     }
-    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath '${q(zipFile)}' -Force
-    Remove-Item -Recurse -Force $stage
-  `;
-  execFileSync('powershell',['-NoProfile','-NonInteractive','-Command',js],{windowsHide:true});
+    for(const rel of normalizedAssetPaths()){
+      const parts=rel.split('/'),s=path.join(appDir,...parts),d=path.join(stage,...parts);
+      if(!fs.existsSync(s))throw new Error('热更美术资源缺失：'+rel);
+      fs.mkdirSync(path.dirname(d),{recursive:true});
+      if(fs.statSync(s).isDirectory())copyTree(s,d);
+      else fs.copyFileSync(s,d);
+    }
+    execFileSync('powershell',['-NoProfile','-NonInteractive','-Command',`Compress-Archive -Path (Join-Path '${q(stage)}' '*') -DestinationPath '${q(zipFile)}' -Force`],{windowsHide:true,timeout:300000});
+  }finally{
+    fs.rmSync(stage,{recursive:true,force:true});
+  }
   const manifest={version:APP_VERSION,file:path.basename(zipFile),sha256:sha256(zipFile),size:fs.statSync(zipFile).size};
   fs.writeFileSync(path.join(outDir,'update-manifest.json'),JSON.stringify(manifest,null,2));
   return manifest;
 }
 
-(async()=>{
+module.exports={makeUpdateZip,APP_VERSION};
+if(require.main===module)(async()=>{
   const out=path.join(__dirname,'dist');
   const zipDir=findCachedElectronZip();
   if(zipDir)console.log('使用本地 Electron 缓存：'+zipDir);

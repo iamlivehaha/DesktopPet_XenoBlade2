@@ -484,7 +484,13 @@ ipcMain.handle('game:battle-frames',()=>{
  }
  const ult=manifest.battle?.ultimate||{frames:[],ms:110,hitAt:5};
  const ultimate={hitAt:ult.hitAt,frames:ult.frames.map(asset=>({asset:`assets/transition/${asset}`,ms:ult.ms}))};
- return {persona,outfit,run:withOutfit(manifest.actions.run.loop.frames,'run'),slash:withOutfit(baseSlash,'idleSword'),attacks,ultimate};
+ const monsters={};
+ for(const style of ['crystal-moth','magma-beast','wraith','astral-sentinel']){
+  const frames=Array.from({length:8},(_,i)=>({asset:`assets/monster-attacks/${style}/attack-0${i+1}.png`,ms:110}))
+   .filter(f=>fs.existsSync(path.join(__dirname,f.asset)));
+  monsters[style]={hitAt:4,frames};
+ }
+ return {persona,outfit,run:withOutfit(manifest.actions.run.loop.frames,'run'),slash:withOutfit(baseSlash,'idleSword'),attacks,ultimate,monsters};
 });
 ipcMain.handle('game:boss-defeated',event=>{
  if(!fromGame(event))throw new Error('Game panel required');
@@ -888,10 +894,10 @@ app.whenReady().then(async()=>{
    const foes=ds.flatMap(d=>(d.enemies||[]).map(e=>e.name));const icons=new Set(ds.flatMap(d=>(d.enemies||[]).map(e=>e.icon).concat([d.bossIcon])));
    const chapters=new Set(ds.map(d=>d.chapterName));
    return {count:ds.length,uniqueNames:new Set(names).size,uniqueBosses:new Set(bosses).size,uniqueFoes:new Set(foes).size,foeTotal:foes.length,
-    chapters:chapters.size,allHaveEnemies:ds.every(d=>(d.enemies||[]).length>=2),allHaveBossIcon:ds.every(d=>Boolean(d.bossIcon)),
+    chapters:chapters.size,allHaveEnemies:ds.every(d=>(d.enemies||[]).length>=4),allHaveBossIcon:ds.every(d=>Boolean(d.bossIcon)),
     iconsOk:[...icons].every(i=>fs.existsSync(path.join(__dirname,'assets/monster-icons',i+'.png')))};})();
   const themePassed=themeCheck.count===20&&themeCheck.uniqueNames===20&&themeCheck.uniqueBosses===20
-   &&themeCheck.uniqueFoes===themeCheck.foeTotal&&themeCheck.foeTotal===60&&themeCheck.chapters===5
+   &&themeCheck.uniqueFoes===themeCheck.foeTotal&&themeCheck.foeTotal===80&&themeCheck.chapters===5
    &&themeCheck.allHaveEnemies&&themeCheck.allHaveBossIcon&&themeCheck.iconsOk;
   const gameBefore=gameWindow.getBounds();
   const gh=await gameWindow.webContents.executeJavaScript('document.querySelector("header").getBoundingClientRect().toJSON()');
@@ -985,14 +991,18 @@ app.whenReady().then(async()=>{
    &&ultimateCheck.afterHp<=ultimateCheck.beforeHp
    &&ultimateCheck.ultDamage>0&&(ultimateCheck.slashBefore<=0||ultimateCheck.ultDamage>=ultimateCheck.slashBefore*4);
   const enemyCheck=await battleEval(`new Promise(resolve=>{
-   let counter=false,hurt=false,heroDmg='',ticks=0;const timer=setInterval(()=>{
+   let counter=false,hurt=false,heroDmg='',ticks=0;const sources=new Set();
+   const timer=setInterval(()=>{
     if(document.getElementById('enemy-body').classList.contains('counter'))counter=true;
     if(document.getElementById('battle-actor').classList.contains('hurt'))hurt=true;
+    const img=document.getElementById('enemy-img');if(img?.getAttribute('src'))sources.add(img.getAttribute('src'));
     const d=document.getElementById('hero-damage').textContent;if(d)heroDmg=d;
     if(++ticks>80){clearInterval(timer);resolve({counter,hurt,heroDmg,name:document.getElementById('enemy-name').textContent,
+      enemyFrames:[...sources],animationFrames:window.__battleQA?.enemyAttackFrames||0,
       counterCount:window.__battleQA?.counterCount||0,lastHeroDamage:window.__battleQA?.lastHeroDamage||0});}
-   },30);})`).catch(()=>({counter:false,hurt:false,heroDmg:'',name:'',counterCount:0,lastHeroDamage:0}))||{counter:false,hurt:false,heroDmg:'',name:'',counterCount:0,lastHeroDamage:0};
+   },30);})`).catch(()=>({counter:false,hurt:false,heroDmg:'',name:'',enemyFrames:[],animationFrames:0,counterCount:0,lastHeroDamage:0}))||{counter:false,hurt:false,heroDmg:'',name:'',enemyFrames:[],animationFrames:0,counterCount:0,lastHeroDamage:0};
   const enemyLevelOk=/Lv\.\d+/.test(enemyCheck.name||'');
+  const enemyAttackFramesSeen=(enemyCheck.enemyFrames||[]).some(s=>/monster-attacks\//.test(s))||enemyCheck.animationFrames>0;
   const enemyAttackPassed=(enemyCheck.counterCount>0||enemyCheck.counter||enemyCheck.hurt)
    &&/^-\d+$/.test(enemyCheck.heroDmg||'')&&enemyCheck.lastHeroDamage>0;
   await gameWindow.webContents.executeJavaScript('window.gameHost.reportBossDefeated()').catch(()=>{});
@@ -1003,6 +1013,8 @@ app.whenReady().then(async()=>{
    attackSets.push({persona:p,outfit:o,ok:names.every(n=>fs.existsSync(path.join(__dirname,root,n)))});
   }
   const attackSetsPassed=attackSets.length===4&&attackSets.every(s=>s.ok);
+  const monsterFrames=await gameWindow.webContents.executeJavaScript(`window.gameHost.getBattleFrames().then(f=>Object.fromEntries(Object.entries(f.monsters||{}).map(([k,v])=>[k,v.frames.length])))`).catch(()=>({}));
+  const monsterFramesPassed=['crystal-moth','magma-beast','wraith','astral-sentinel'].every(k=>monsterFrames[k]===8);
   const battleData=startedGame.activeRun?.battle;
   const enemyStatsOk=(battleData?.enemies||[]).length>0&&(battleData.enemies||[]).every(e=>Number(e.level)>0&&Number(e.atk)>0);
   const monsterIcons=await gameWindow.webContents.executeJavaScript(`[...new Set(${JSON.stringify((battleData?.enemies||[]).map(e=>e.icon))})]`);
@@ -1011,8 +1023,8 @@ app.whenReady().then(async()=>{
    &&/monster-icons\//.test(battleView.enemyIcon||'')
    &&/new-run-|idle-sword-|attack-(slash1|slash2|thrust)_/.test(battleView.actor||'')&&battleView.slashArc
    &&battleData.enemies.length>0
-   &&battleData?.enemies?.length===3&&battleData.enemies[0].maxHp>startedGame.atk
-   &&parseFloat(battleView.hpWidth)<100&&battleView.hud.includes('/3')
+   &&battleData?.enemies?.length===4&&battleData.enemies[0].maxHp>startedGame.atk
+   &&parseFloat(battleView.hpWidth)<100&&battleView.hud.includes('/4')
    &&initialGame.maxLevel===200&&initialGame.dungeons.length===20
    &&initialGame.dungeons[19].minLevel===191&&initialGame.dungeons[19].maxLevel===200;
   const cycleButtonExists=await gameWindow.webContents.executeJavaScript(`Boolean(document.querySelector('button[data-action="cycle"][data-id="dungeon-1"]'))`);
@@ -1248,7 +1260,7 @@ app.whenReady().then(async()=>{
    const state=await battleEval(`(()=>({visible:!document.getElementById('battle-stage').hidden,hud:document.getElementById('battle-hud-text').textContent}))()`).catch(()=>({}))||{};
    return {windowOpened:Boolean(w),windowVisible:Boolean(w&&!w.isDestroyed()&&w.isVisible()),visible:Boolean(state.visible),hud:state.hud||''};
   })():{windowOpened:false,windowVisible:false,visible:false,hud:''};
-  const resumePassed=Boolean(resumeStart.id)&&resumedBattle.visible&&resumedBattle.hud.includes('/3');
+  const resumePassed=Boolean(resumeStart.id)&&resumedBattle.visible&&resumedBattle.hud.includes('/4');
   const koCheck=middleOpened?await gamePanel.webContents.executeJavaScript(`(async()=>{
    if(!(await window.gameHost.read()).activeRun)await window.gameHost.startRun('dungeon-1');
    const before=Boolean((await window.gameHost.read()).activeRun);
@@ -1273,11 +1285,35 @@ app.whenReady().then(async()=>{
   const voiceDraggable=Math.hypot(voiceAfter.x-voiceBefore.x,voiceAfter.y-voiceBefore.y)>8;
   await voiceWindow.webContents.executeJavaScript('window.voiceHost.close()');await sleep(120);
   result.panels={middleOpened,middleShows,voiceDraggable,gameDraggable,passed:middleOpened&&middleShows&&voiceDraggable&&gameDraggable};
+  const hotUpdateAssets=(()=>{
+    const root=path.join(app.getPath('temp'),'mythra-hot-update-qa-'+process.pid);
+    const userData=path.join(root,'userData'),pending=path.join(userData,'pending-update'),extracted=path.join(pending,'app'),target=path.join(root,'app');
+    const paths=updater.normalizedAssetPaths(),write=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
+    try{
+      fs.rmSync(root,{recursive:true,force:true});
+      write(path.join(extracted,'version.json'),'{"version":"0.0.0-qa"}');
+      write(path.join(pending,'marker.json'),JSON.stringify({version:'0.0.0-qa'},null,2));
+      for(const rel of paths){
+        const parts=rel.split('/');
+        write(path.join(extracted,...parts,'__qa.txt'),'new:'+rel);
+        write(path.join(target,...parts,'__qa.txt'),'old:'+rel);
+      }
+      let stale=null;
+      if(paths.length){stale=path.join(target,...paths[0].split('/'),'stale.txt');write(stale,'stale');}
+      const installed=updater.installIfPending(userData,target);
+      const overwritten=paths.every(rel=>fs.readFileSync(path.join(target,...rel.split('/'),'__qa.txt'),'utf8')==='new:'+rel);
+      const staleRemoved=stale?!fs.existsSync(stale):false;
+      const markerCleared=!fs.existsSync(pending);
+      return {paths,installedVersion:installed?.version,overwritten,staleRemoved,markerCleared,passed:paths.length>0&&overwritten&&staleRemoved&&markerCleared&&installed?.version==='0.0.0-qa'};
+    }catch(e){return {paths,error:String(e),passed:false};}
+    finally{fs.rmSync(root,{recursive:true,force:true});}
+  })();
+  result.hotUpdateAssets=hotUpdateAssets;
   const runUpkeepPassed=runCostCheck.before&&runCostCheck.after
    &&(!runCostCheck.active||runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
     &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
     &&runCostCheck.after.hp<=runCostCheck.before.hp);
-  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleWindowOpened,battleWindowVisible,battleDraggable,menuBattleAbsent,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,autoFuseCheck,autoFusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
+  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleWindowOpened,battleWindowVisible,battleDraggable,menuBattleAbsent,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackFramesSeen,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,monsterFrames,monsterFramesPassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,autoFuseCheck,autoFusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
    passed:themePassed&&gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
     &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
@@ -1292,10 +1328,10 @@ app.whenReady().then(async()=>{
    &&charPanelCheck.exists&&charPanelCheck.rows.some(r=>r.includes('攻击力'))&&charPanelCheck.rows.some(r=>r.includes('幸运值'))
    &&charPanelCheck.hasHpRow&&charPanelCheck.growthRows===4&&charPanelCheck.equipSlots===5&&wornHiddenPassed&&gameDraggable
     &&battleWindowOpened&&battleWindowVisible&&battleDraggable&&menuBattleAbsent
-    &&battleValid&&slashSeen.seen&&attackFramesSeen&&enemyLevelOk&&enemyAttackPassed&&enemyStatsOk&&ultimatePassed&&attackSetsPassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
+    &&battleValid&&slashSeen.seen&&attackFramesSeen&&enemyLevelOk&&enemyAttackFramesSeen&&enemyAttackPassed&&enemyStatsOk&&ultimatePassed&&monsterFramesPassed&&attackSetsPassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
     &&cycleButtonExists&&cycleState.cycle.enabled===true&&cycleState.cycle.id==='dungeon-1'
     &&consumablePassed&&growthGearPassed&&growthPassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&autoFusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};
-  result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&result.bodyClick.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed);
+  result.rendererErrors=errors;result.success=result.success&&result.actualDOMDrag.passed&&result.bodyClick.passed&&errors.length===0&&result.referenceFailures.length===0&&floatingResult.success&&transparentCorners&&follows&&onScreen&&result.roam.passed&&result.settingsPanel.passed&&result.petScale.passed&&result.outfitSwitch.passed&&result.game.passed&&result.panels.passed&&Object.values(result.changeArt).every(v=>v.passed)&&result.hotUpdateAssets.passed;
   fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));app.exit(result.success?0:1);
  }catch(error){fs.writeFileSync(path.join(qa,'lab-runtime-test.json'),JSON.stringify({success:false,error:String(error),errors},null,2));console.error(error);app.exit(1);}
 }).catch(error=>{fs.writeFileSync(path.join(app.getPath('userData'),'startup-error.log'),String(error.stack||error));if(!testing&&!startupCheck)dialog.showErrorBox('光桌宠无法启动','启动失败，详情已写入用户数据目录的 startup-error.log。');app.exit(1);});

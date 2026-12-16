@@ -7,6 +7,12 @@ const OWNER='iamlivehaha',REPO='DesktopPet_XenoBlade2';
 const LATEST_API=`https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
 const UA='MythraDesktopPet-Updater/1.0';
 const BINARY_FILE=/\.(exe|dll)$/i;
+// 热更只携带明确列出的美术目录，避免把整个 264M assets 目录塞进增量包。
+const HOT_UPDATE_ASSET_PATHS=['assets/monster-attacks','assets/monster-icons'];
+function normalizedAssetPaths(){
+  return HOT_UPDATE_ASSET_PATHS.map(p=>String(p).replace(/\\/g,'/').replace(/^\/+|\/+$/g,''))
+    .filter(p=>p.startsWith('assets/')&&!p.split('/').includes('..'));
+}
 
 function normalizeVersion(v){return String(v||'').trim().replace(/^v/i,'').split('-')[0];}
 function versionParts(v){return normalizeVersion(v).split('.').map(n=>Number.parseInt(n,10)||0);}
@@ -77,12 +83,25 @@ async function prepare(info,userDataDir){
   fs.writeFileSync(path.join(root,'marker.json'),JSON.stringify({version:info.version,tag:info.tag,at:Date.now()},null,2));
   return root;
 }
-function copyTree(src,dest){
+function copyTree(src,dest,{skipAssets=true}={}){
   for(const name of fs.readdirSync(src)){
-    if(BINARY_FILE.test(name)||name==='assets')continue;
+    if(BINARY_FILE.test(name)||(skipAssets&&name==='assets'))continue;
     const s=path.join(src,name),d=path.join(dest,name),stat=fs.statSync(s);
-    if(stat.isDirectory())copyTree(s,d);
+    if(stat.isDirectory())copyTree(s,d,{skipAssets});
     else{fs.mkdirSync(path.dirname(d),{recursive:true});fs.copyFileSync(s,d);}
+  }
+}
+function copyHotUpdateAssets(src,dest){
+  for(const rel of normalizedAssetPaths()){
+    const parts=rel.split('/'),s=path.join(src,...parts),d=path.join(dest,...parts);
+    if(!fs.existsSync(s))continue;
+    if(fs.statSync(s).isDirectory()){
+      fs.rmSync(d,{recursive:true,force:true});
+      copyTree(s,d,{skipAssets:false});
+    }else{
+      fs.mkdirSync(path.dirname(d),{recursive:true});
+      fs.copyFileSync(s,d);
+    }
   }
 }
 function installIfPending(userDataDir,appDir){
@@ -92,7 +111,8 @@ function installIfPending(userDataDir,appDir){
   const extracted=path.join(root,'app');
   if(!fs.existsSync(path.join(extracted,'version.json')))throw new Error('更新包内容不完整');
   copyTree(extracted,appDir);
+  copyHotUpdateAssets(extracted,appDir);
   fs.rmSync(root,{recursive:true,force:true});
   return marker;
 }
-module.exports={check,prepare,installIfPending,currentVersion,compareVersions,normalizeVersion};
+module.exports={check,prepare,installIfPending,currentVersion,compareVersions,normalizeVersion,HOT_UPDATE_ASSET_PATHS,normalizedAssetPaths};

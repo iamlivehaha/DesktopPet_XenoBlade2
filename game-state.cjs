@@ -37,45 +37,45 @@ const LEVEL_STEP = 10;
 const CHAPTERS = ['第一章·起源之境', '第二章·失落文明', '第三章·幽界回响', '第四章·星界秘境', '第五章·终焉之战'];
 const DUNGEON_THEMES = [
   { name: '翠影林道', desc: '晨雾缭绕的精灵古林', boss: '翠影林主', bossIcon: 'boss-forest', chapter: 0,
-    enemies: [{ name: '林间史莱姆', icon: 'slime' }, { name: '藤蔓哥布林', icon: 'goblin' }, { name: '苔藓小妖', icon: 'imp' }] },
+    enemies: [{ name: '林间史莱姆', icon: 'slime' }, { name: '藤蔓哥布林', icon: 'goblin' }, { name: '苔藓小妖', icon: 'imp' }, { name: '翠翼晶蛾', icon: 'crystal-moth' }] },
   { name: '晶辉洞窟', desc: '水晶簇拥的幽深洞窟', boss: '晶辉晶王', bossIcon: 'boss-crystal', chapter: 0,
-    enemies: [{ name: '晶簇史莱姆', icon: 'slime' }, { name: '岩晶守卫', icon: 'golem' }, { name: '洞窟小妖', icon: 'imp' }] },
+    enemies: [{ name: '晶簇史莱姆', icon: 'slime' }, { name: '岩晶守卫', icon: 'golem' }, { name: '洞窟小妖', icon: 'imp' }, { name: '晶辉晶蛾', icon: 'crystal-moth' }] },
   { name: '落日沙海', desc: '黄沙漫天的远古沙海', boss: '沙海蝎王', bossIcon: 'boss-ruins', chapter: 0,
-    enemies: [{ name: '沙丘史莱姆', icon: 'slime' }, { name: '沙岩傀儡', icon: 'golem' }, { name: '沙漠哥布林', icon: 'goblin' }] },
+    enemies: [{ name: '沙丘史莱姆', icon: 'slime' }, { name: '沙岩傀儡', icon: 'golem' }, { name: '沙漠哥布林', icon: 'goblin' }, { name: '沙晶晶蛾', icon: 'crystal-moth' }] },
   { name: '霜寒雪原', desc: '冰封千里的苍茫雪原', boss: '霜雪女王', bossIcon: 'boss-crystal', chapter: 0,
-    enemies: [{ name: '冰晶史莱姆', icon: 'slime' }, { name: '霜岩巨人', icon: 'golem' }, { name: '雪原小妖', icon: 'imp' }] },
+    enemies: [{ name: '冰晶史莱姆', icon: 'slime' }, { name: '霜岩巨人', icon: 'golem' }, { name: '雪原小妖', icon: 'imp' }, { name: '霜晶晶蛾', icon: 'crystal-moth' }] },
   { name: '古代遗迹', desc: '藤蔓缠绕的失落神殿', boss: '遗迹守护者', bossIcon: 'boss-ruins', chapter: 1,
-    enemies: [{ name: '遗迹傀儡', icon: 'puppet' }, { name: '石卫兵', icon: 'golem' }, { name: '符文小妖', icon: 'imp' }] },
+    enemies: [{ name: '遗迹傀儡', icon: 'puppet' }, { name: '石卫兵', icon: 'golem' }, { name: '符文小妖', icon: 'imp' }, { name: '遗迹机偶', icon: 'astral-sentinel' }] },
   { name: '迷雾沼泽', desc: '毒瘴弥漫的幽暗湿地', boss: '沼泽巫妖', bossIcon: 'boss-forest', chapter: 1,
-    enemies: [{ name: '沼泽史莱姆', icon: 'slime' }, { name: '毒藤哥布林', icon: 'goblin' }, { name: '瘴气小妖', icon: 'imp' }] },
+    enemies: [{ name: '沼泽史莱姆', icon: 'slime' }, { name: '毒藤哥布林', icon: 'goblin' }, { name: '瘴气小妖', icon: 'imp' }, { name: '毒雾镰影', icon: 'wraith' }] },
   { name: '熔岩裂谷', desc: '岩浆奔涌的火山裂谷', boss: '熔岩领主', bossIcon: 'boss-abyss', chapter: 1,
-    enemies: [{ name: '熔岩史莱姆', icon: 'slime' }, { name: '岩浆巨人', icon: 'golem' }, { name: '火焰小妖', icon: 'imp' }] },
+    enemies: [{ name: '熔岩史莱姆', icon: 'slime' }, { name: '岩浆巨人', icon: 'golem' }, { name: '火焰小妖', icon: 'imp' }, { name: '熔火岩兽', icon: 'magma-beast' }] },
   { name: '苍穹浮岛', desc: '云海之上的悬浮群岛', boss: '苍穹巨鸟', bossIcon: 'boss-crystal', chapter: 1,
-    enemies: [{ name: '云絮史莱姆', icon: 'slime' }, { name: '浮空傀儡', icon: 'puppet' }, { name: '风灵小妖', icon: 'imp' }] },
+    enemies: [{ name: '云絮史莱姆', icon: 'slime' }, { name: '浮空傀儡', icon: 'puppet' }, { name: '风灵小妖', icon: 'imp' }, { name: '浮空机偶', icon: 'astral-sentinel' }] },
   { name: '幽冥墓园', desc: '亡者安眠的寂静墓园', boss: '冥界守墓人', bossIcon: 'boss-ruins', chapter: 2,
-    enemies: [{ name: '墓园史莱姆', icon: 'slime' }, { name: '骸骨傀儡', icon: 'puppet' }, { name: '幽魂小妖', icon: 'imp' }] },
+    enemies: [{ name: '墓园史莱姆', icon: 'slime' }, { name: '骸骨傀儡', icon: 'puppet' }, { name: '幽魂小妖', icon: 'imp' }, { name: '墓园镰影', icon: 'wraith' }] },
   { name: '深海龙宫', desc: '瑰丽深邃的海底龙宫', boss: '深海龙王', bossIcon: 'boss-crystal', chapter: 2,
-    enemies: [{ name: '深海史莱姆', icon: 'slime' }, { name: '珊瑚巨人', icon: 'golem' }, { name: '海妖小怪', icon: 'imp' }] },
+    enemies: [{ name: '深海史莱姆', icon: 'slime' }, { name: '珊瑚巨人', icon: 'golem' }, { name: '海妖小怪', icon: 'imp' }, { name: '海渊晶蛾', icon: 'crystal-moth' }] },
   { name: '翡翠竹林', desc: '青翠欲滴的幽篁竹海', boss: '竹林剑客', bossIcon: 'boss-forest', chapter: 2,
-    enemies: [{ name: '竹叶史莱姆', icon: 'slime' }, { name: '竹灵哥布林', icon: 'goblin' }, { name: '竹影小妖', icon: 'imp' }] },
+    enemies: [{ name: '竹叶史莱姆', icon: 'slime' }, { name: '竹灵哥布林', icon: 'goblin' }, { name: '竹影小妖', icon: 'imp' }, { name: '竹灵岩兽', icon: 'magma-beast' }] },
   { name: '机械要塞', desc: '齿轮轰鸣的钢铁要塞', boss: '要塞统帅', bossIcon: 'boss-ruins', chapter: 2,
-    enemies: [{ name: '机油史莱姆', icon: 'slime' }, { name: '钢铁傀儡', icon: 'puppet' }, { name: '齿轮卫兵', icon: 'golem' }] },
+    enemies: [{ name: '机油史莱姆', icon: 'slime' }, { name: '钢铁傀儡', icon: 'puppet' }, { name: '齿轮卫兵', icon: 'golem' }, { name: '齿轮机偶', icon: 'astral-sentinel' }] },
   { name: '星陨荒原', desc: '陨石遍地的荒芜平原', boss: '陨星巨兽', bossIcon: 'boss-abyss', chapter: 3,
-    enemies: [{ name: '星尘史莱姆', icon: 'slime' }, { name: '陨石巨人', icon: 'golem' }, { name: '荒原小妖', icon: 'imp' }] },
+    enemies: [{ name: '星尘史莱姆', icon: 'slime' }, { name: '陨石巨人', icon: 'golem' }, { name: '荒原小妖', icon: 'imp' }, { name: '陨星岩兽', icon: 'magma-beast' }] },
   { name: '时之回廊', desc: '时光错乱的破碎回廊', boss: '时空守望者', bossIcon: 'boss-crystal', chapter: 3,
-    enemies: [{ name: '时光史莱姆', icon: 'slime' }, { name: '时钟傀儡', icon: 'puppet' }, { name: '幻影小妖', icon: 'imp' }] },
+    enemies: [{ name: '时光史莱姆', icon: 'slime' }, { name: '时钟傀儡', icon: 'puppet' }, { name: '幻影小妖', icon: 'imp' }, { name: '时轨机偶', icon: 'astral-sentinel' }] },
   { name: '混沌裂隙', desc: '虚空撕开的混沌裂隙', boss: '混沌之主', bossIcon: 'boss-abyss', chapter: 3,
-    enemies: [{ name: '混沌史莱姆', icon: 'slime' }, { name: '虚空傀儡', icon: 'puppet' }, { name: '裂隙小妖', icon: 'imp' }] },
+    enemies: [{ name: '混沌史莱姆', icon: 'slime' }, { name: '虚空傀儡', icon: 'puppet' }, { name: '裂隙小妖', icon: 'imp' }, { name: '虚空镰影', icon: 'wraith' }] },
   { name: '神圣殿堂', desc: '圣光普照的至高殿堂', boss: '殿堂大祭司', bossIcon: 'boss-ruins', chapter: 3,
-    enemies: [{ name: '圣光史莱姆', icon: 'slime' }, { name: '圣殿骑士', icon: 'golem' }, { name: '光明小妖', icon: 'imp' }] },
+    enemies: [{ name: '圣光史莱姆', icon: 'slime' }, { name: '圣殿骑士', icon: 'golem' }, { name: '光明小妖', icon: 'imp' }, { name: '圣辉机偶', icon: 'astral-sentinel' }] },
   { name: '血月峡谷', desc: '血月高悬的险峻峡谷', boss: '血月狼王', bossIcon: 'boss-abyss', chapter: 4,
-    enemies: [{ name: '血月史莱姆', icon: 'slime' }, { name: '血岩巨人', icon: 'golem' }, { name: '峡谷哥布林', icon: 'goblin' }] },
+    enemies: [{ name: '血月史莱姆', icon: 'slime' }, { name: '血岩巨人', icon: 'golem' }, { name: '峡谷哥布林', icon: 'goblin' }, { name: '血月镰影', icon: 'wraith' }] },
   { name: '永夜迷宫', desc: '永无天日的幽暗迷宫', boss: '永夜女王', bossIcon: 'boss-abyss', chapter: 4,
-    enemies: [{ name: '暗影史莱姆', icon: 'slime' }, { name: '迷宫傀儡', icon: 'puppet' }, { name: '夜行小妖', icon: 'imp' }] },
+    enemies: [{ name: '暗影史莱姆', icon: 'slime' }, { name: '迷宫傀儡', icon: 'puppet' }, { name: '夜行小妖', icon: 'imp' }, { name: '永夜晶蛾', icon: 'crystal-moth' }] },
   { name: '深渊魔域', desc: '魔气翻涌的深渊魔域', boss: '深渊领主', bossIcon: 'boss-abyss', chapter: 4,
-    enemies: [{ name: '深渊史莱姆', icon: 'slime' }, { name: '魔岩巨人', icon: 'golem' }, { name: '深渊小鬼', icon: 'imp' }] },
+    enemies: [{ name: '深渊史莱姆', icon: 'slime' }, { name: '魔岩巨人', icon: 'golem' }, { name: '深渊小鬼', icon: 'imp' }, { name: '深渊镰影', icon: 'wraith' }] },
   { name: '终焉王座', desc: '万物终结的黑暗王座', boss: '终焉之王', bossIcon: 'boss-abyss', chapter: 4,
-    enemies: [{ name: '终焉史莱姆', icon: 'slime' }, { name: '终焉傀儡', icon: 'puppet' }, { name: '末日小妖', icon: 'imp' }] },
+    enemies: [{ name: '终焉史莱姆', icon: 'slime' }, { name: '终焉傀儡', icon: 'puppet' }, { name: '末日小妖', icon: 'imp' }, { name: '终焉机偶', icon: 'astral-sentinel' }] },
 ];
 const tierLabel = index => `Tier ${Math.max(1, Math.floor(Number(index) || 0) + 1)}`;
 const expToNext = level => Math.round(60 * Math.pow(Math.max(1, level), 1.6));
@@ -100,7 +100,9 @@ const DUNGEONS = Array.from({ length: MAX_LEVEL / LEVEL_STEP }, (_, i) => {
 const MONSTERS = [
   { name: '游荡史莱姆', icon: 'slime' }, { name: '暗影小怪', icon: 'imp' },
   { name: '林间哥布林', icon: 'goblin' }, { name: '晶簇守卫', icon: 'golem' },
-  { name: '遗迹傀儡', icon: 'puppet' },
+  { name: '遗迹傀儡', icon: 'puppet' }, { name: '游荡晶蛾', icon: 'crystal-moth' },
+  { name: '熔核岩兽', icon: 'magma-beast' }, { name: '飘泊镰影', icon: 'wraith' },
+  { name: '星轨机偶', icon: 'astral-sentinel' },
 ];
 const ENEMY_NAMES = MONSTERS.map(m => m.name);
 const BOSS_ICONS = ['boss-forest', 'boss-crystal', 'boss-ruins', 'boss-abyss'];
@@ -400,14 +402,14 @@ function startRun(id) {
   if (s.level < d.minLevel) throw new Error(`需要 Lv.${d.minLevel}`);
   if (s.gold < d.fee) throw new Error('金币不足');
   s.gold -= d.fee;
-  const tier = DUNGEONS.indexOf(d), atk = atkOf(s), count = 3 + tier;
+  const tier = DUNGEONS.indexOf(d), atk = atkOf(s), count = 4 + tier;
   const roster = d.enemies && d.enemies.length ? d.enemies : MONSTERS;
   const enemies = [];
   for (let i = 0; i < count; i++) {
     const isBoss = i === count - 1;
     const level = d.minLevel + i;
-    const maxHp = Math.round((atk * 2.2 + 18 + tier * 14) * (isBoss ? 3.2 : 1));
-    const atkPower = Math.max(2, Math.round((6 + d.minLevel * 0.8 + tier * 2) * (isBoss ? 1.5 : 1)));
+    const maxHp = Math.round((atk * 2.6 + 22 + tier * 18) * (isBoss ? 3.5 : 1));
+    const atkPower = Math.max(2, Math.round((7 + d.minLevel + tier * 2.4) * (isBoss ? 1.6 : 1)));
     const foe = roster[i % roster.length];
     enemies.push({ name: isBoss ? d.boss : foe.name,
       icon: isBoss ? (d.bossIcon || BOSS_ICONS[tier % BOSS_ICONS.length]) : foe.icon,
