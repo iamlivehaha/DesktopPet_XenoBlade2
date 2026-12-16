@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           @'
-          ## Mythra Desktop Pet v0.2.10
+          ## Mythra Desktop Pet v0.2.11
 
           Windows x64 portable build with adventure progression, dungeon battles and AI equipment icons.
 
@@ -57,6 +57,7 @@ jobs:
           - Worn equipment is hidden from the bag and excluded from fusion
           - 20 unique dungeon regions across 5 chapters, each with its own boss and regional enemies
           - Dungeons with running animation, scrolling background, enemy encounters and sword attacks
+          - Dungeon battles now run in a standalone draggable floating window instead of inside the handbook
           - Auto-fusion loop: batch fuse all eligible equipment with one click
           - Auto-triggered two-character combo ultimate on full charge with doubled damage
           - Enemy HP scales with attack power; bosses have a low rare-equipment drop chance
