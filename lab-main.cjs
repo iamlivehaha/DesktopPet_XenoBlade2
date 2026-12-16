@@ -29,7 +29,7 @@ let settings={autoIdle:true,roam:false,petScale:1};try{if(!testing&&!startupChec
 settings.petScale=normalizeScale(settings.petScale);
 function saveSettings(){if(testing||startupCheck)return;fs.mkdirSync(path.dirname(settingsPath),{recursive:true});fs.writeFileSync(settingsPath,JSON.stringify(settings,null,2));}
 function savePosition(w){if(w&&!w.isDestroyed()&&w.isMotionFloating){const b=w.getBounds();settings.position={x:b.x,y:b.y};saveSettings();}}
-let win,petWindow,tray,panel,voicePanel,gamePanel,bubbleWindow=null,bubbleTimer=null,route,routeId=0,runTimer=null;const dragTimers=new Map(),errors=[];
+let win,petWindow,tray,panel,voicePanel,gamePanel,battleWindow=null,battleOpenSeq=0,bubbleWindow=null,bubbleTimer=null,route,routeId=0,runTimer=null;const dragTimers=new Map(),errors=[];
 const voiceHistory=[];
 function broadcastVoice(event){for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed())w.webContents.send('voice:command',event);}
 // 智能体：每 30 秒按人格衰减属性，并判断是否发出索求。
@@ -206,15 +206,18 @@ function scheduleRun(){
  if(runTimer){clearTimeout(runTimer);runTimer=null;}
  const active=game.load().activeRun;if(!active)return;
  const delay=Math.max(0,active.endsAt-Date.now());
- runTimer=setTimeout(()=>{
-  runTimer=null;
-  try{
-   const result=game.completeRun();
-   if(result){applyRunUpkeep(result);announceReward(result);}
-  }catch(error){errors.push(String(error));}
-  const cycle=game.load().cycle;
-  if(cycle?.enabled&&cycle.id){
-   try{game.startRun(cycle.id);scheduleRun();notifyGameChanged();updateTrayMenu();}catch(error){
+  runTimer=setTimeout(()=>{
+   runTimer=null;
+   closeBattleWindow();
+   try{
+    const result=game.completeRun();
+    if(result){applyRunUpkeep(result);announceReward(result);}
+   }catch(error){errors.push(String(error));}
+   const cycle=game.load().cycle;
+   if(cycle?.enabled&&cycle.id){
+    try{game.startRun(cycle.id);scheduleRun();notifyGameChanged();updateTrayMenu();
+     if(!startupCheck)openBattleWindow(game.publicGame()).catch(e=>errors.push(String(e)));
+    }catch(error){
     try{game.setCycle(false);}catch{}
     broadcastVoice({type:'game:reward',say:`循环挑战已停止：${error.message}`});
    }
@@ -238,6 +241,46 @@ async function createGamePanel(){
   return gamePanel;
  }catch(error){gamePanel.close();throw error;}
 }
+async function openBattleWindow(state=null){
+ const payload=state||game.publicGame();
+ const active=payload.activeRun;if(!active)return null;
+ const seq=++battleOpenSeq;
+ if(battleWindow&&!battleWindow.isDestroyed()){
+  battleWindow.webContents.send('battle:start',payload);
+  battleWindow.show();return battleWindow;
+ }
+ const {x,y}=screen.getCursorScreenPoint(),a=screen.getDisplayNearestPoint({x,y}).workArea;
+ const width=560,height=300;
+ const pos=clampPosition({x:x-width/2,y:Math.max(a.y,y-height-40),width,height},a);
+ const w=new BrowserWindow({...pos,width,height,show:false,frame:false,transparent:true,backgroundColor:'#00000000',
+  title:'光桌宠 · 副本战斗',resizable:false,alwaysOnTop:true,skipTaskbar:true,hasShadow:false,
+  webPreferences:{...prefs(),preload:path.join(__dirname,'game-preload.cjs')}});
+ battleWindow=w;
+ guard(w);
+ w.setIgnoreMouseEvents(false);
+ w.on('closed',()=>{if(battleWindow===w)battleWindow=null;});
+ try{
+  await w.loadFile(path.join(__dirname,'battle-panel.html'));
+  await waitReady(w,'Boolean(window.__battleQA)');
+  const current=game.load().activeRun;
+  if(seq!==battleOpenSeq||!current||current.id!==active.id||w.isDestroyed()){
+   if(!w.isDestroyed())w.close();
+   if(battleWindow===w)battleWindow=null;return null;
+  }
+  w.show();w.webContents.send('battle:start',payload);return w;
+ }catch(error){
+  if(!w.isDestroyed())w.close();
+  if(battleWindow===w)battleWindow=null;
+  if(seq===battleOpenSeq)errors.push(String(error));return null;
+ }
+}
+function closeBattleWindow(){
+ battleOpenSeq++;
+ if(battleWindow&&!battleWindow.isDestroyed()){try{battleWindow.webContents.send('battle:end');}catch{}battleWindow.close();}
+ battleWindow=null;
+}
+const isBattleWindow=w=>Boolean(w&&!w.isDestroyed()&&w===battleWindow);
+ipcMain.on('battle:minimize',event=>{const w=BrowserWindow.fromWebContents(event.sender);if(isBattleWindow(w))w.hide();});
 async function createPreview(){
  if(win&&!win.isDestroyed()){win.show();win.focus();return win;}
  const work=screen.getPrimaryDisplay().workArea;
@@ -343,7 +386,7 @@ ipcMain.handle('settings:read',event=>{if(!fromPanel(event))throw new Error('Set
 ipcMain.handle('settings:set',(event,key,value)=>{if(!fromPanel(event))throw new Error('Settings window required');return setPreference(key,value);});
 // 所有浮窗面板拖动：渲染层 header 按下并移动时按屏幕光标增量移动窗口。
 const panelWindow=event=>BrowserWindow.fromWebContents(event.sender);
-const isDraggablePanel=w=>Boolean(w&&!w.isDestroyed()&&(w===panel||w===voicePanel||w===gamePanel));
+const isDraggablePanel=w=>Boolean(w&&!w.isDestroyed()&&(w===panel||w===voicePanel||w===gamePanel||isBattleWindow(w)));
 let panelDrag=null,panelDragging=false;
 ipcMain.on('panel:drag-start',(event,clientX,clientY)=>{
  const w=panelWindow(event);if(!isDraggablePanel(w))return;
@@ -414,7 +457,8 @@ ipcMain.handle('voice:transcribe',async(event,buffer,mime)=>{
 ipcMain.handle('voice:open-panel',()=>createVoicePanel().then(w=>Boolean(w)));
 ipcMain.on('voice:panel-close',()=>{if(voicePanel&&!voicePanel.isDestroyed())voicePanel.close();});
 /* ---------- 冒险系统 IPC ---------- */
-const fromGame=event=>gamePanel&&!gamePanel.isDestroyed()&&event.sender===gamePanel.webContents;
+const fromGame=event=>(gamePanel&&!gamePanel.isDestroyed()&&event.sender===gamePanel.webContents)
+ ||(battleWindow&&!battleWindow.isDestroyed()&&event.sender===battleWindow.webContents);
 const qaOnly=event=>testing&&event.sender===gamePanel?.webContents;
 ipcMain.handle('game:read',()=>game.publicGame());
 ipcMain.handle('game:appearance',()=>{
@@ -452,17 +496,20 @@ ipcMain.handle('game:enemy-attack',(event,amount)=>{
  const stats=petState.applyEffect({hp:-damage,mood:-1});
  broadcastVoice({type:'pet:state-changed',stats});
  let aborted=null;
- if(stats.hp<=0&&game.load().activeRun){
+  if(stats.hp<=0&&game.load().activeRun){
   aborted=game.abortRun();
   if(runTimer){clearTimeout(runTimer);runTimer=null;}
+  closeBattleWindow();
   notifyGameChanged();updateTrayMenu();
   broadcastVoice({type:'game:reward',say:'血量耗尽，被迫退出副本！'});
  }
  return {damage,stats,aborted};
 });
-ipcMain.handle('game:start-run',(event,id)=>{
+ipcMain.handle('game:start-run',(event,id,opts)=>{
  if(!fromGame(event))throw new Error('Game panel required');
- const next=game.startRun(id);scheduleRun();notifyGameChanged();updateTrayMenu();return next;
+ const next=game.startRun(id);scheduleRun();notifyGameChanged();updateTrayMenu();
+ if(!startupCheck&&(!testing||opts?.openBattle))openBattleWindow(game.publicGame()).catch(e=>errors.push(String(e)));
+ return next;
 });
 ipcMain.handle('game:set-cycle',(event,enabled,id)=>{
  if(!fromGame(event))throw new Error('Game panel required');
@@ -523,6 +570,8 @@ ipcMain.handle('game:unequip',(event,slot)=>{
 });
 ipcMain.handle('game:force-complete',event=>{
  if(!testing||!fromGame(event))throw new Error('QA only');
+ if(runTimer){clearTimeout(runTimer);runTimer=null;}
+ closeBattleWindow();
  const result=game.completeRun(true);if(result){applyRunUpkeep(result);announceReward(result);}notifyGameChanged();updateTrayMenu();return result;
 });
 ipcMain.handle('game:qa-grant-exp',(event,n)=>{
@@ -534,8 +583,8 @@ ipcMain.handle('game:qa-grant-gold',(event,n)=>{
  const next=game.grantGold(n);notifyGameChanged();updateTrayMenu();return next;
 });
 ipcMain.on('game:close',event=>{if(fromGame(event))gamePanel.close();});
-async function waitReady(w){const end=Date.now()+30000;while(!await w.webContents.executeJavaScript('Boolean(window.motionQA)')){
- if(Date.now()>end){let diag='';try{diag=await w.webContents.executeJavaScript('document.readyState+"|"+(window.motionQA?"qa":"noqa")');}catch(e){diag=String(e);}throw new Error('Renderer assets did not decode: '+diag);}await new Promise(r=>setTimeout(r,70));}}
+async function waitReady(w,ready='Boolean(window.motionQA)'){const end=Date.now()+30000;while(!await w.webContents.executeJavaScript(ready)){
+ if(Date.now()>end){let diag='';try{diag=await w.webContents.executeJavaScript('document.readyState+"|"+(window.motionQA||window.__battleQA?"qa":"noqa")');}catch(e){diag=String(e);}throw new Error('Renderer assets did not decode: '+diag);}await new Promise(r=>setTimeout(r,70));}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function applyPendingUpdate(){
  if(testing||startupCheck||!app.isPackaged)return;
@@ -810,6 +859,16 @@ app.whenReady().then(async()=>{
   const themeSwitchPassed=themeSwitch.a?.persona==='pyra'&&themeSwitch.a?.outfit==='new'
    &&themeSwitch.b?.persona==='mythra'&&themeSwitch.b?.outfit==='default';
   const readGame=()=>gameWindow.webContents.executeJavaScript('window.gameHost.read()');
+  const battleEval=code=>battleWindow&&!battleWindow.isDestroyed()?battleWindow.webContents.executeJavaScript(code):Promise.resolve(null);
+  const waitBattle=async()=>{
+   for(let i=0;i<300;i++){
+    if(battleWindow&&!battleWindow.isDestroyed()){
+     try{if(await battleWindow.webContents.executeJavaScript('Boolean(window.__battleQA)&&!document.getElementById("battle-stage").hidden'))return battleWindow;}catch{}
+    }
+    await sleep(50);
+   }
+   return null;
+  };
   const gameDom=()=>gameWindow.webContents.executeJavaScript(`(()=>({level:document.getElementById('hero-name').textContent,
    gold:document.getElementById('hero-gold').textContent,bag:document.getElementById('bag-count').textContent,
    feedback:document.getElementById('game-feedback').textContent,
@@ -862,30 +921,45 @@ app.whenReady().then(async()=>{
    &&dungeonNav.restored&&dungeonNav.collapsed&&dungeonNav.expanded;
   await clickGameSelector('button[data-action="start"][data-id="dungeon-1"]');
   const startedGame=await readGame();
+  const battleWindowOpened=Boolean(await waitBattle());
   await sleep(2200);
-  const battleView=await gameWindow.webContents.executeJavaScript(`(()=>({visible:!document.getElementById('battle-stage').hidden,
+  const menuBattleAbsent=await gameWindow.webContents.executeJavaScript('!document.getElementById("battle-stage")');
+  const battleView=await battleEval(`(()=>({visible:!document.getElementById('battle-stage').hidden,
    actor:document.getElementById('battle-actor-img').getAttribute('src'),
    enemyVisible:!document.getElementById('battle-enemy').hidden,enemyName:document.getElementById('enemy-name').textContent,
    enemyIcon:document.getElementById('enemy-img').getAttribute('src'),
    slashing:document.getElementById('battle-actor').classList.contains('slashing')||document.getElementById('battle-stage').classList.contains('slashing'),
    slashArc:Boolean(document.getElementById('slash-arc')),
    hpWidth:document.getElementById('enemy-hp-bar').style.width,hud:document.getElementById('battle-hud-text').textContent,
-   progress:document.getElementById('battle-progress').style.width}))()`);
-  const slashSeen=await gameWindow.webContents.executeJavaScript(`new Promise(resolve=>{
+   progress:document.getElementById('battle-progress').style.width}))()`).catch(()=>({}))||{};
+  const battleWindowVisible=Boolean(battleWindow&&!battleWindow.isDestroyed()&&battleWindow.isVisible());
+  const battleBefore=battleWindow&&!battleWindow.isDestroyed()?battleWindow.getBounds():null;
+  const battleHeader=await battleEval('document.getElementById("battle-drag").getBoundingClientRect().toJSON()').catch(()=>null);
+  let battleDraggable=false;
+  if(battleBefore&&battleHeader){
+   const bx=Math.round(battleHeader.x+battleHeader.width*.4),by=Math.round(battleHeader.y+battleHeader.height*.5);
+   battleWindow.webContents.sendInputEvent({type:'mouseMove',x:bx,y:by});
+   battleWindow.webContents.sendInputEvent({type:'mouseDown',x:bx,y:by,button:'left',clickCount:1,modifiers:['leftButtonDown']});
+   battleWindow.webContents.sendInputEvent({type:'mouseMove',x:bx-22,y:by+14,button:'left',modifiers:['leftButtonDown']});await sleep(90);
+   battleWindow.webContents.sendInputEvent({type:'mouseUp',x:bx-22,y:by+14,button:'left',clickCount:1});await sleep(90);
+   const battleAfter=battleWindow.getBounds();
+   battleDraggable=Math.hypot(battleAfter.x-battleBefore.x,battleAfter.y-battleBefore.y)>8;
+  }
+  const slashSeen=await battleEval(`new Promise(resolve=>{
    let seen=false,sources=new Set(),ticks=0;const timer=setInterval(()=>{
     const img=document.getElementById('battle-actor-img');
     if(document.getElementById('battle-actor').classList.contains('slashing'))seen=true;
     if(img?.getAttribute('src'))sources.add(img.getAttribute('src'));
     if(++ticks>18){clearInterval(timer);resolve({seen,sources:[...sources]});}
-   },100);})`).catch(()=>({seen:false,sources:[]}));
+   },100);})`).catch(()=>({seen:false,sources:[]}))||{seen:false,sources:[]};
   const attackFramesSeen=(slashSeen.sources||[]).some(s=>/attack-(slash1|slash2|thrust)_/.test(s));
-  const ultimateCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
-   const fill=()=>window.__gamePanelQA?.fillUltimate();
+  const ultimateCheck=await battleEval(`(async()=>{
+   const fill=()=>window.__battleQA?.fillUltimate();
    const beforeHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||100;
-   const slashBefore=window.__gamePanelQA?.lastSlashDamage||0;
+   const slashBefore=window.__battleQA?.lastSlashDamage||0;
    // 反复充满，等待「条满自动触发」合击（不点击按钮）
    let autoFired=false,fusedStage=false,ultimateStage=false,allyHidden=true,actorSrc='',duoArc=false;
-   window.__gamePanelQA.lastUltDamage=0;
+   window.__battleQA.lastUltDamage=0;
    for(let i=0;i<80;i++){
     await new Promise(r=>setTimeout(r,50));
     const stage=document.getElementById('battle-stage');
@@ -901,23 +975,23 @@ app.whenReady().then(async()=>{
     if(document.getElementById('ult-btn').disabled)fill();
    }
    await new Promise(r=>setTimeout(r,700));
-   const ultDamage=window.__gamePanelQA?.lastUltDamage||0;
+   const ultDamage=window.__battleQA?.lastUltDamage||0;
    const afterHp=parseFloat(document.getElementById('enemy-hp-bar').style.width)||0;
    return {autoFired,fusedStage,ultimateStage,allyHidden,actorSrc,duoArc,beforeHp,afterHp,
-    slashBefore,ultDamage,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}));
+    slashBefore,ultDamage,chargeWidth:document.getElementById('ult-fill').style.width};})()`).catch(e=>({error:String(e)}))||{};
   // 条满自动触发 + 双人同屏(ally 可见、双方弧光) + 大招伤害约为普通攻击的翻倍以上(≥6×)
   const ultimatePassed=ultimateCheck.autoFired&&ultimateCheck.fusedStage&&ultimateCheck.ultimateStage
    &&ultimateCheck.allyHidden===false&&ultimateCheck.duoArc&&/ult-slash-/.test(ultimateCheck.actorSrc||'')
    &&ultimateCheck.afterHp<=ultimateCheck.beforeHp
    &&ultimateCheck.ultDamage>0&&(ultimateCheck.slashBefore<=0||ultimateCheck.ultDamage>=ultimateCheck.slashBefore*4);
-  const enemyCheck=await gameWindow.webContents.executeJavaScript(`new Promise(resolve=>{
+  const enemyCheck=await battleEval(`new Promise(resolve=>{
    let counter=false,hurt=false,heroDmg='',ticks=0;const timer=setInterval(()=>{
     if(document.getElementById('enemy-body').classList.contains('counter'))counter=true;
     if(document.getElementById('battle-actor').classList.contains('hurt'))hurt=true;
     const d=document.getElementById('hero-damage').textContent;if(d)heroDmg=d;
     if(++ticks>80){clearInterval(timer);resolve({counter,hurt,heroDmg,name:document.getElementById('enemy-name').textContent,
-      counterCount:window.__gamePanelQA?.counterCount||0,lastHeroDamage:window.__gamePanelQA?.lastHeroDamage||0});}
-   },30);})`).catch(()=>({counter:false,hurt:false,heroDmg:'',name:'',counterCount:0,lastHeroDamage:0}));
+      counterCount:window.__battleQA?.counterCount||0,lastHeroDamage:window.__battleQA?.lastHeroDamage||0});}
+   },30);})`).catch(()=>({counter:false,hurt:false,heroDmg:'',name:'',counterCount:0,lastHeroDamage:0}))||{counter:false,hurt:false,heroDmg:'',name:'',counterCount:0,lastHeroDamage:0};
   const enemyLevelOk=/Lv\.\d+/.test(enemyCheck.name||'');
   const enemyAttackPassed=(enemyCheck.counterCount>0||enemyCheck.counter||enemyCheck.hurt)
    &&/^-\d+$/.test(enemyCheck.heroDmg||'')&&enemyCheck.lastHeroDamage>0;
@@ -953,7 +1027,7 @@ app.whenReady().then(async()=>{
    const after=await window.gameHost.getPetState();
    return {before,after,cost,active:Boolean(active)};})()`).catch(e=>({error:String(e)}));
   await sleep(180);
-  const battleClosed=await gameWindow.webContents.executeJavaScript(`document.getElementById('battle-stage').hidden`);
+  const battleClosed=!battleWindow||battleWindow.isDestroyed()||await battleEval(`document.getElementById('battle-stage').hidden`).catch(()=>true)===true;
   const completedGame=await readGame(),completedDom=await gameDom();
   const dropCheck=await gameWindow.webContents.executeJavaScript(`(async()=>{
    const before=(await window.gameHost.read()).inventory.length;
@@ -1146,7 +1220,6 @@ app.whenReady().then(async()=>{
     goldAfter:after.gold};
   })()`).catch(e=>({error:String(e)}));
   const autoFusePassed=Boolean(autoFuseCheck.stopped)&&autoFuseCheck.afterBag<autoFuseCheck.beforeBag;
-  const resumeStart=await gameWindow.webContents.executeJavaScript(`(async()=>{const g=await window.gameHost.startRun('dungeon-1');return {id:g.activeRun?.id};})()`).catch(e=>({error:String(e)}));
   const growthBefore=(await readGame()).growth;
   await gameWindow.webContents.executeJavaScript('window.gameHost.grantExp(600)');await sleep(150);
   const leveledGame=await readGame();
@@ -1161,7 +1234,20 @@ app.whenReady().then(async()=>{
   for(let i=0;i<60;i++){if(gamePanel&&gamePanel.isVisible())break;await sleep(40);}
   const middleOpened=Boolean(gamePanel&&gamePanel.isVisible());
   const middleShows=middleOpened?await gamePanel.webContents.executeJavaScript(`Boolean(document.querySelector('.pet-status')&&document.getElementById('hero-name')?.textContent.includes('Lv.'))`):false;
-  const resumedBattle=middleOpened?await gamePanel.webContents.executeJavaScript(`(()=>({visible:!document.getElementById('battle-stage').hidden,hud:document.getElementById('battle-hud-text').textContent}))()`):{visible:false,hud:''};
+  let resumeStart={id:null};
+  if(middleOpened){
+   await gamePanel.webContents.executeJavaScript(`document.querySelector('button[data-action="start"][data-id="dungeon-1"]')?.click()`);
+   for(let i=0;i<80;i++){
+    const current=await gamePanel.webContents.executeJavaScript('window.gameHost.read()').catch(()=>null);
+    if(current?.activeRun){resumeStart={id:current.activeRun.id};break;}
+    await sleep(50);
+   }
+  }
+  const resumedBattle=middleOpened?await (async()=>{
+   const w=await waitBattle();
+   const state=await battleEval(`(()=>({visible:!document.getElementById('battle-stage').hidden,hud:document.getElementById('battle-hud-text').textContent}))()`).catch(()=>({}))||{};
+   return {windowOpened:Boolean(w),windowVisible:Boolean(w&&!w.isDestroyed()&&w.isVisible()),visible:Boolean(state.visible),hud:state.hud||''};
+  })():{windowOpened:false,windowVisible:false,visible:false,hud:''};
   const resumePassed=Boolean(resumeStart.id)&&resumedBattle.visible&&resumedBattle.hud.includes('/3');
   const koCheck=middleOpened?await gamePanel.webContents.executeJavaScript(`(async()=>{
    if(!(await window.gameHost.read()).activeRun)await window.gameHost.startRun('dungeon-1');
@@ -1170,8 +1256,9 @@ app.whenReady().then(async()=>{
    for(let i=0;i<12;i++){res=await window.gameHost.enemyAttack(40);if(res?.aborted)break;}
    await new Promise(r=>setTimeout(r,120));
    const after=Boolean((await window.gameHost.read()).activeRun);
-   return {before,after,aborted:Boolean(res?.aborted),hp:res?.stats?.hp,hidden:document.getElementById('battle-stage').hidden};})()`).catch(e=>({error:String(e)})):null;
-  const koPassed=Boolean(koCheck?.before&&!koCheck.after&&koCheck.aborted&&koCheck.hp===0&&koCheck.hidden);
+   return {before,after,aborted:Boolean(res?.aborted),hp:res?.stats?.hp};})()`).catch(e=>({error:String(e)})):null;
+  if(koCheck)koCheck.battleClosed=!battleWindow||battleWindow.isDestroyed();
+  const koPassed=Boolean(koCheck?.before&&!koCheck.after&&koCheck.aborted&&koCheck.hp===0&&koCheck.battleClosed);
   if(gamePanel&&!gamePanel.isDestroyed())await gamePanel.webContents.executeJavaScript('window.gameHost.close()');await sleep(150);
   const voiceWindow=await createVoicePanel();
   for(let i=0;i<60;i++){if(await voiceWindow.webContents.executeJavaScript('Boolean(document.querySelector("header"))'))break;await sleep(40);}
@@ -1190,7 +1277,7 @@ app.whenReady().then(async()=>{
    &&(!runCostCheck.active||runCostCheck.after.mood===Math.max(0,runCostCheck.before.mood-runCostCheck.cost.mood)
     &&runCostCheck.after.energy===Math.max(0,runCostCheck.before.energy-runCostCheck.cost.energy)
     &&runCostCheck.after.hp<=runCostCheck.before.hp);
-  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,autoFuseCheck,autoFusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
+  result.game={initialGame,initialGameDom,themeCheck,themePassed,gameTheme,gameThemePassed,themeSwitch,themeSwitchPassed,dungeonNav,dungeonNavPassed,startedGame,completedGame,completedDom,dropCheck,dropPassed,boughtGame,equippedGame,equippedDom,soldGame,statCheck,statPassed,leveledGame,charPanelCheck,wornVisibility,wornHiddenPassed,koCheck,koPassed,cycleState,battleWindowOpened,battleWindowVisible,battleDraggable,menuBattleAbsent,battleView,battleValid,slashSeen,attackFramesSeen,enemyCheck,enemyLevelOk,enemyAttackPassed,enemyStatsOk,ultimateCheck,ultimatePassed,attackSetsPassed,attackSets,battleClosed,resumeStart,resumedBattle,resumePassed,autoUseCheck,autoUsePassed,shopCounts,newGoods,newGoodsPassed,newGoodsIconsOk,useResult,consumablePassed,growthGearPassed,growthCheck,growthPassed,fuseResult,fusePassed,autoFuseCheck,autoFusePassed,stackResult,stackPassed,bagResult,bagPassed,modalCheck,modalPassed,runCostCheck,runUpkeepPassed,
    passed:themePassed&&gameThemePassed&&themeSwitchPassed&&initialGame.level===1&&initialGame.gold===100&&initialGameDom.gold.includes('100')
     &&dungeonNavPassed&&Boolean(startedGame.activeRun)&&startedGame.gold===95
     &&completedGame.totalRuns===1&&completedGame.exp>0&&completedGame.gold>95&&!completedGame.activeRun
@@ -1204,6 +1291,7 @@ app.whenReady().then(async()=>{
     &&initialGameDom.status.every(v=>v!=='—')
    &&charPanelCheck.exists&&charPanelCheck.rows.some(r=>r.includes('攻击力'))&&charPanelCheck.rows.some(r=>r.includes('幸运值'))
    &&charPanelCheck.hasHpRow&&charPanelCheck.growthRows===4&&charPanelCheck.equipSlots===5&&wornHiddenPassed&&gameDraggable
+    &&battleWindowOpened&&battleWindowVisible&&battleDraggable&&menuBattleAbsent
     &&battleValid&&slashSeen.seen&&attackFramesSeen&&enemyLevelOk&&enemyAttackPassed&&enemyStatsOk&&ultimatePassed&&attackSetsPassed&&battleClosed&&resumePassed&&completedGame.lastReward.bossDefeated===true
     &&cycleButtonExists&&cycleState.cycle.enabled===true&&cycleState.cycle.id==='dungeon-1'
     &&consumablePassed&&growthGearPassed&&growthPassed&&newGoodsPassed&&newGoodsIconsOk&&fusePassed&&autoFusePassed&&stackPassed&&bagPassed&&modalPassed&&runUpkeepPassed&&monsterIconsOk&&koPassed&&leveledGame.level>1};

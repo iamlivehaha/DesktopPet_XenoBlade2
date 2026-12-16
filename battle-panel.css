@@ -1,0 +1,65 @@
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
+body{padding:0}
+.battle-drag{position:absolute;left:0;right:0;top:0;height:22px;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:0 8px;
+ color:#fff;font-size:10px;font-weight:800;background:linear-gradient(#12725ccc,#12725c33);border-radius:10px 10px 0 0;cursor:move;-webkit-user-select:none;user-select:none;text-shadow:0 1px 2px #0008}
+html[data-persona="pyra"] .battle-drag{background:linear-gradient(#a8323ccc,#a8323c33)}
+.battle-drag button{border:0;background:#fff3;color:#fff;border-radius:4px;width:16px;height:16px;line-height:14px;font-size:12px;cursor:pointer}
+.battle-stage{position:absolute;left:8px;right:8px;top:24px;bottom:8px;border:1px solid #ffffff88;border-radius:10px;overflow:hidden;background:#a8d8e8;box-shadow:0 8px 30px #0006}
+.battle-stage[hidden]{display:none}.battle-sky{position:absolute;inset:0;background:linear-gradient(#bfe6f5,#dff1e4 68%,#cfe8b8)}
+html[data-persona="pyra"] .battle-sky{background:linear-gradient(#f6cfc4,#fbe6cf 68%,#f2d4a8)}
+html[data-outfit="new"] .battle-sky{background:linear-gradient(#d9e4fb,#e8eefc 68%,#dfe6f5)}
+html[data-outfit="new"][data-persona="pyra"] .battle-sky{background:linear-gradient(#f7d9e4,#fdeaf0 68%,#f5dce6)}
+.battle-hills{position:absolute;left:0;right:0;bottom:28px;height:52px;background:repeating-linear-gradient(90deg,#79a878 0 44px,#6d9c6c 44px 88px);clip-path:polygon(0 100%,6% 24%,14% 78%,23% 10%,34% 82%,44% 28%,56% 88%,67% 14%,77% 80%,88% 22%,100% 84%,100% 100%);animation:scrollX 5s linear infinite;opacity:.75}
+.battle-trees{position:absolute;left:0;right:0;bottom:24px;height:46px;background:repeating-linear-gradient(90deg,transparent 0 26px,#4f8b5a 26px 40px,transparent 40px 72px);animation:scrollX 2.2s linear infinite}
+.battle-ground{position:absolute;left:0;right:0;bottom:0;height:26px;background:repeating-linear-gradient(90deg,#a9c98a 0 18px,#98bb7a 18px 36px);animation:scrollX .7s linear infinite}
+@keyframes scrollX{from{background-position:0 0}to{background-position:-72px 0}}
+@keyframes floatUp{0%{opacity:1;transform:translate(-50%,10px) scale(.8)}100%{opacity:0;transform:translate(-50%,-26px) scale(1.2)}}
+@keyframes slashLunge{0%{transform:translateX(0) rotate(0)}22%{transform:translateX(6px) rotate(-8deg)}48%{transform:translateX(46px) rotate(16deg)}72%{transform:translateX(58px) rotate(10deg)}100%{transform:translateX(0) rotate(0)}}
+@keyframes slashArc{0%{opacity:0;transform:translateX(40px) rotate(-40deg) scale(.6)}40%{opacity:.95;transform:translateX(96px) rotate(20deg) scale(1.15)}100%{opacity:0;transform:translateX(120px) rotate(60deg) scale(.8)}}
+.battle-actor{position:absolute;left:14px;bottom:14px;width:116px;height:116px;z-index:4;transform-origin:50% 80%}.battle-actor img{width:100%;height:100%;object-fit:contain}
+.battle-actor.slashing{animation:slashLunge .62s ease-in-out}
+@keyframes slashLungeAlly{0%{transform:translateX(0) rotate(0)}22%{transform:translateX(-6px) rotate(8deg)}48%{transform:translateX(-42px) rotate(-16deg)}72%{transform:translateX(-54px) rotate(-10deg)}100%{transform:translateX(0) rotate(0)}}
+.battle-ally{left:58px;bottom:10px;width:100px;height:100px;z-index:4}
+.battle-ally[hidden]{display:none}.battle-ally.slashing{animation:slashLungeAlly .78s ease-in-out}
+.slash-arc{position:absolute;left:60px;bottom:58px;width:80px;height:80px;z-index:7;pointer-events:none;opacity:0;transform-origin:30% 70%}
+.slash-arc::before{content:'';position:absolute;inset:0;border-radius:50%;border:6px solid transparent;border-top-color:#fff8e0;border-right-color:#ffe9a8;filter:drop-shadow(0 0 6px #ffd76a)}
+.slash-arc-ally{left:104px;bottom:62px;filter:hue-rotate(48deg)}
+.battle-stage.slashing .slash-arc{animation:slashArc .62s ease-out}
+@keyframes ultArc{0%{opacity:0;transform:translateX(30px) rotate(-50deg) scale(.5)}45%{opacity:1;transform:translateX(106px) rotate(24deg) scale(1.35)}100%{opacity:0;transform:translateX(136px) rotate(70deg) scale(.9)}}
+.battle-stage.ultimate .slash-arc,.battle-stage.ultimate .slash-arc-ally{animation:ultArc .78s ease-out}
+.battle-stage.ultimate .slash-arc::before{border-top-color:#fff;border-right-color:#ffd45e;border-width:8px;filter:drop-shadow(0 0 10px #ffb03a)}
+.battle-stage.fused .battle-actor{left:50%;bottom:12px;width:200px;height:130px;transform:translateX(-50%);transform-origin:50% 85%}
+.battle-stage.fused .battle-actor img{width:100%;height:100%;object-fit:contain}
+.battle-stage.fused .battle-actor.slashing{animation:fusedLunge .9s ease-in-out}
+.battle-stage.fused .battle-ally{display:block;left:6px;bottom:16px;width:104px;height:104px;z-index:5;transform-origin:50% 80%;filter:drop-shadow(0 0 6px #ffd45e)}
+.battle-stage.fused .battle-ally.slashing{animation:fusedAllyLunge .9s ease-in-out}
+.battle-stage.fused .slash-arc,.battle-stage.fused .slash-arc-ally{display:block;z-index:7}
+.battle-stage.fused .slash-arc-ally{left:34px;bottom:70px;filter:hue-rotate(48deg)}
+@keyframes fusedLunge{0%{transform:translateX(-50%) scale(.72);opacity:.5}22%{transform:translateX(-50%) scale(1.04);opacity:1}75%{transform:translateX(-50%) scale(1.06);opacity:1}100%{transform:translateX(-50%) scale(.9);opacity:1}}
+@keyframes fusedAllyLunge{0%{transform:translateX(0) scale(.8) rotate(0);opacity:.6}25%{transform:translateX(-8px) scale(1.06) rotate(8deg);opacity:1}70%{transform:translateX(-18px) scale(1.08) rotate(-10deg);opacity:1}100%{transform:translateX(0) scale(.95) rotate(0);opacity:1}}
+.battle-stage.fused::after{content:'';position:absolute;inset:0;z-index:8;pointer-events:none;background:radial-gradient(circle at 50% 55%,#ffffffe6,#ffd45e99 30%,transparent 65%);opacity:0}
+.battle-stage.fused.ultimate::after{animation:fusedFlash .9s ease-out}
+@keyframes fusedFlash{0%{opacity:0;transform:scale(.8)}40%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.15)}}
+.ult-bar{position:absolute;left:10px;right:10px;top:6px;display:flex;align-items:center;gap:6px;z-index:9;font-size:10px;font-weight:800;color:#254}
+.ult-bar[hidden]{display:none}.ult-bar i{flex:1;height:7px;background:#fff9;border-radius:5px;overflow:hidden;box-shadow:inset 0 0 0 1px #fff8}
+.ult-bar i b{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffcf5a,#ff7a45);transition:width .18s}
+.ult-bar button{padding:2px 9px;border:1px solid #d97b2b;border-radius:6px;background:#f6a13c;color:#fff;font-size:10px;font-weight:800}
+.ult-bar button:disabled{opacity:.5}
+.battle-damage{position:absolute;top:26px;left:52%;font-size:18px;font-weight:900;color:#d33;text-shadow:0 2px 0 #fff;opacity:0;pointer-events:none;z-index:10}.battle-damage.show{animation:floatUp .7s ease-out}
+.battle-damage.ult{font-size:24px;color:#d33;text-shadow:0 2px 0 #fff,0 0 12px #ffd45e}
+.hero-damage{position:absolute;top:60px;left:20px;font-size:16px;font-weight:900;color:#c0392b;text-shadow:0 2px 0 #fff;opacity:0;pointer-events:none;z-index:10}.hero-damage.show{animation:floatUp .7s ease-out}
+.battle-enemy{position:absolute;right:16px;bottom:18px;width:112px;text-align:center;z-index:5}
+.battle-enemy[hidden]{display:none}
+.enemy-body{position:relative;display:inline-block;transition:transform .12s}
+.enemy-body img{width:88px;height:88px;object-fit:contain;filter:drop-shadow(0 3px 3px #0005)}
+.enemy-body.boss img{width:104px;height:104px;filter:drop-shadow(0 0 8px #e33a)}
+.enemy-body.hit{transform:translateX(6px) rotate(8deg);filter:brightness(1.6)}
+.enemy-body.counter{animation:counterLunge .5s ease-in-out}
+@keyframes counterLunge{0%{transform:translateX(0)}40%{transform:translateX(-40px) scale(1.08)}100%{transform:translateX(0)}}
+.enemy-name{font-size:10px;font-weight:700;color:#234;text-shadow:0 1px 0 #fff}
+.enemy-hp{height:7px;margin-top:3px;background:#fff9;border-radius:5px;overflow:hidden;box-shadow:inset 0 0 0 1px #fff8}
+.enemy-hp b{display:block;height:100%;width:100%;background:linear-gradient(90deg,#7ed321,#c8e06a);transition:width .2s}
+.battle-hud{position:absolute;left:8px;top:6px;right:120px;font-size:10px;color:#234;font-weight:700;text-shadow:0 1px 0 #fff;z-index:9}
+.battle-hud i{display:block;height:4px;margin-top:3px;background:#fff9;border-radius:3px;overflow:hidden}
+.battle-hud i b{display:block;height:100%;width:0;background:#12725c;transition:width .12s}

@@ -29,197 +29,10 @@ function applyAppearance(next){
  document.documentElement.dataset.outfit=appearance.outfit;
 }
 function refreshAppearance(){
- window.gameHost.getAppearance().then(async a=>{
-  const changed=a?.persona!==appearance.persona||a?.outfit!==appearance.outfit;
-  applyAppearance(a);
-  if(changed){
-   battleFrames=await window.gameHost.getBattleFrames().catch(()=>null);
-   if(battle&&battleFrames){
-    const f=(battleFrames.slash||battleFrames.run||[])[battle.frame%Math.max(1,(battleFrames.slash||battleFrames.run||[]).length)];
-    if(f)$('battle-actor-img').src=personaAsset(f.asset);
-    $('battle-ally').hidden=true;
-   }
-  }
-  paint();
- }).catch(()=>{});
+ window.gameHost.getAppearance().then(a=>{applyAppearance(a);paint();}).catch(()=>{});
 }
-let battle=null,battleFrames=null,battleStartingId=null;
-const ULT_MAX=100,ULT_PER_HIT=14,ULT_BOSS_BONUS=10;
-const personaAsset=a=>String(a||'').replace('/mythra/',`/${battleFrames?.persona||'mythra'}/`);
-// 另一人格的同一资源路径：在 mythra/pyra 目录间切换（保留 outfit-new 前缀）
-const otherPersonaAsset=a=>{const p=battleFrames?.persona||'mythra';const other=p==='pyra'?'mythra':'pyra';return String(a||'').replace(new RegExp(`/${p}/`),`/${other}/`);};
-function stopBattle(startingId=null){
- if(battle){clearTimeout(battle.timer);clearTimeout(battle.encounter);clearInterval(battle.progressTimer);battle=null;}
- battleStartingId=startingId;
- $('battle-stage').hidden=true;$('battle-enemy').hidden=true;
- $('battle-actor').classList.remove('slashing','hurt');$('enemy-body').classList.remove('counter');$('battle-stage').classList.remove('slashing','ultimate','fused');
- $('battle-ally').hidden=true;$('battle-ally').classList.remove('slashing');$('ult-bar').hidden=true;
-}
-function showDamage(value,ult=false){
- const el=$('battle-damage');el.textContent='-'+value;el.classList.remove('show','ult');if(ult)el.classList.add('ult');void el.offsetWidth;el.classList.add('show');
-}
-function showHeroDamage(value){
- const el=$('hero-damage');if(!el)return;
- el.textContent='-'+value;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
-}
-function enemyCounter(enemy){
- if(!battle||battle.mode!=='slash'||enemy.hp<=0)return;
- const body=$('enemy-body'),actor=$('battle-actor');
- body.classList.remove('counter');void body.offsetWidth;body.classList.add('counter');
- actor.classList.remove('hurt');void actor.offsetWidth;actor.classList.add('hurt');
- battle.timer=setTimeout(()=>{
-  body.classList.remove('counter');actor.classList.remove('hurt');
-  if(!battle||battle.mode!=='slash'||enemy.hp<=0)return;
-  const base=enemy.atk||6;
-  const damage=Math.max(1,Math.round(base*(0.7+Math.random()*0.6)));
-  window.__gamePanelQA=window.__gamePanelQA||{};
-  window.__gamePanelQA.counterCount=(window.__gamePanelQA.counterCount||0)+1;
-  window.__gamePanelQA.lastHeroDamage=damage;
-  window.gameHost.enemyAttack(damage).then(res=>{
-   showHeroDamage(res?.damage||damage);
-   if(res?.aborted){stopBattle();setNotice('血量耗尽，已退出副本。');return;}
-   battle.timer=setTimeout(()=>{if(battle&&battle.mode==='slash'&&enemy.hp>0)slashOnce(enemy);},420);
-  }).catch(()=>{});
- },260);
-}
-function updateUlt(){
- if(!battle)return;
- const charge=Math.min(ULT_MAX,battle.charge||0);
- $('ult-fill').style.width=(charge/ULT_MAX*100)+'%';
- const ready=charge>=ULT_MAX&&!battle.ultimate;
- $('ult-btn').disabled=!ready;
- $('ult-btn').textContent=ready?'双人合击！':'蓄力中';
- // 条满自动播放双人合击（仅在普通斩击阶段触发，避免重入）
- if(ready&&battle.mode==='slash'&&!battle.autoUlt){battle.autoUlt=true;castUltimate();}
-}
-function updateHp(enemy){$('enemy-hp-bar').style.width=Math.max(0,enemy.hp/enemy.maxHp*100)+'%';}
-function runFrames(){
- if(!battle||battle.mode!=='run')return;
- const frames=battleFrames?.run||[],f=frames[battle.frame++%frames.length];
- if(f)$('battle-actor-img').src=personaAsset(f.asset);
- if(f)battle.timer=setTimeout(runFrames,f.ms);
-}
-function slashOnce(enemy){
- if(!battle||battle.mode!=='slash')return;
- const attacks=battleFrames?.attacks||{},names=Object.keys(attacks);
- const attack=names.length?attacks[names[battle.slashIndex%names.length]]:null;
- const frames=attack?.frames||battleFrames?.slash||[];
- if(!frames.length){battle.mode='run';runFrames();scheduleEncounter(1200);return;}
- const actor=$('battle-actor'),stage=$('battle-stage');
- actor.classList.remove('slashing');stage.classList.remove('slashing');
- void actor.offsetWidth;
- actor.classList.add('slashing');stage.classList.add('slashing');
- let index=0;
- const hitAt=attack?.hitAt??Math.floor(frames.length*0.5);
- const step=()=>{
-  if(!battle||battle.mode!=='slash'||index>=frames.length){
-   actor.classList.remove('slashing');stage.classList.remove('slashing');
-   if(battle&&battle.mode==='slash'){
-    battle.slashIndex++;
-    if(enemy.hp<=0)killEnemy(enemy);
-    else if(battle.slashIndex%2===0)battle.timer=setTimeout(()=>enemyCounter(enemy),220);
-    else{battle.timer=setTimeout(()=>slashOnce(enemy),160);}
-   }
-   return;
-  }
-  const f=frames[index];
-  $('battle-actor-img').src=personaAsset(f.asset);
-  if(index===hitAt){
-   const damage=Math.max(1,Math.round(battle.atk*(0.8+Math.random()*0.5)));
-   window.__gamePanelQA=window.__gamePanelQA||{};window.__gamePanelQA.lastSlashDamage=damage;
-   enemy.hp=Math.max(0,enemy.hp-damage);updateHp(enemy);showDamage(damage);
-   const body=$('enemy-body');body.classList.add('hit');setTimeout(()=>body.classList.remove('hit'),140);
-   battle.charge=Math.min(ULT_MAX,(battle.charge||0)+ULT_PER_HIT+(enemy.isBoss?ULT_BOSS_BONUS:0));updateUlt();
-  }
-  // 满条可能已在 updateUlt 中切入大招，交出控制权，避免覆盖大招定时器
-  if(!battle||battle.mode!=='slash')return;
-  index++;battle.timer=setTimeout(step,f.ms);
- };
- step();
-}
-function killEnemy(enemy){
- if(!battle)return;
- const boss=Boolean(enemy.isBoss);battle.index++;
- $('battle-actor').classList.remove('slashing','hurt');$('enemy-body').classList.remove('counter');$('battle-stage').classList.remove('slashing','ultimate','fused');$('battle-ally').hidden=true;
- $('battle-enemy').hidden=true;
- if(boss)window.gameHost.reportBossDefeated().catch(()=>{});
- const dungeon=state?.dungeons?.find(d=>d.id===battle.id);
- $('battle-hud-text').textContent=`${dungeon?.name||'副本'} · ${battle.index}/${battle.enemies.length}`;
- battle.mode='run';runFrames();scheduleEncounter(1500);
-}
-function scheduleEncounter(ms){
- if(!battle)return;
- battle.encounter=setTimeout(()=>{
-  if(!battle)return;
-  if(battle.index>=battle.enemies.length){scheduleEncounter(1600);return;}
-  const enemy=battle.enemies[battle.index];
-  $('battle-enemy').hidden=false;
-  $('enemy-body').classList.toggle('boss',Boolean(enemy.isBoss));
-  $('enemy-name').textContent=`Lv.${enemy.level||1} ${enemy.name}`+(enemy.isBoss?' · BOSS':'');
-  $('enemy-img').src=`assets/monster-icons/${enemy.icon||'slime'}.png`;
-  updateHp(enemy);battle.currentEnemy=enemy;battle.mode='slash';slashOnce(enemy);
- },ms);
-}
-async function startBattle(game){
- const id=game.activeRun?.id,config=game.activeRun?.battle;
- if(!config||battleStartingId===id)return;
- battleStartingId=id;
- stopBattle(id);
- if(!battleFrames)battleFrames=await window.gameHost.getBattleFrames().catch(()=>null);
- if(!battleFrames){battleStartingId=null;return;}
- battle={...config,id:game.activeRun.id,mode:'run',frame:0,slashIndex:0,charge:0,ultimate:false,autoUlt:false,currentEnemy:null,
-  start:Date.now(),end:game.activeRun.endsAt,timer:null,encounter:null,progressTimer:null};
- $('battle-stage').hidden=false;$('battle-enemy').hidden=true;$('battle-ally').hidden=true;
- $('battle-stage').classList.remove('ultimate','fused');$('ult-bar').hidden=false;updateUlt();
- const dungeon=state?.dungeons?.find(d=>d.id===battle.id);
- $('battle-hud-text').textContent=`${dungeon?.name||'副本'} · 0/${config.enemies.length}`;
- runFrames();scheduleEncounter(1200);
- battle.progressTimer=setInterval(()=>{
-  if(!battle)return;
-  const total=Math.max(1,battle.end-battle.start);
-  $('battle-progress').style.width=Math.min(100,Math.max(0,(Date.now()-battle.start)/total*100))+'%';
- },120);
-}
-function castUltimate(){
- if(!battle||battle.mode!=='slash'||battle.charge<ULT_MAX||battle.ultimate)return;
- const enemy=battle.currentEnemy||battle.enemies?.[battle.index];
- if(!enemy)return;
- battle.ultimate=true;battle.autoUlt=true;battle.charge=0;updateUlt();
- battle.mode='ultimate';clearTimeout(battle.timer);clearTimeout(battle.encounter);
- // 双人合击：主角保留 ult-slash 合体帧，伙伴显示另一人格的攻击帧同屏协同
- const ult=battleFrames?.ultimate,fused=Boolean(ult?.frames?.length);
- const frames=fused?ult.frames:(battleFrames?.slash||[]);
- const actor=$('battle-actor'),ally=$('battle-ally'),stage=$('battle-stage');
- const allyFrames=(()=>{const a=battleFrames?.attacks?.slash1||battleFrames?.attacks?.[Object.keys(battleFrames?.attacks||{})[0]];return (a?.frames||battleFrames?.slash||[]).map(f=>otherPersonaAsset(f.asset));})();
- ally.hidden=false;
- if(allyFrames.length)$('battle-ally-img').src=allyFrames[0];
- actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate','fused');
- void actor.offsetWidth;
- actor.classList.add('slashing');ally.classList.add('slashing');stage.classList.add('slashing','ultimate');
- if(fused)stage.classList.add('fused');
- let index=0;const hitAt=ult?.hitAt??Math.floor(Math.max(1,frames.length)*0.5);
- const step=()=>{
-  if(!battle||battle.mode!=='ultimate'||index>=frames.length){
-   actor.classList.remove('slashing');ally.classList.remove('slashing');stage.classList.remove('slashing','ultimate','fused');ally.hidden=true;
-   if(battle&&battle.mode==='ultimate'){
-    battle.ultimate=false;battle.mode='run';battle.autoUlt=false;
-    if(enemy.hp<=0)killEnemy(enemy);else battle.timer=setTimeout(()=>slashOnce(enemy),220);
-   }
-   return;
-  }
-  const f=frames[index]||{asset:'assets/transition/ult-slash-0.png',ms:110};
-  $('battle-actor-img').src=fused?f.asset:personaAsset(f.asset);
-  if(allyFrames.length)$('battle-ally-img').src=allyFrames[index%allyFrames.length];
-  if(index===hitAt){
-   const damage=Math.max(1,Math.round(battle.atk*(8+Math.random()*3)));
-   window.__gamePanelQA=window.__gamePanelQA||{};window.__gamePanelQA.lastUltDamage=damage;
-   enemy.hp=Math.max(0,enemy.hp-damage);updateHp(enemy);showDamage(damage,true);
-   const body=$('enemy-body');body.classList.add('hit');setTimeout(()=>body.classList.remove('hit'),220);
-  }
-  index++;battle.timer=setTimeout(step,f.ms||110);
- };
- step();
-}
+window.__gamePanelQA=window.__gamePanelQA||{};
+window.__gamePanelQA.setAppearanceForQA=(persona,outfit)=>{applyAppearance({persona,outfit});paint();return '';};
 function paintHero(){
  if(!state)return;
  $('hero-name').textContent=`Lv.${state.level}/${state.maxLevel} · ${state.rankName}`;
@@ -516,11 +329,10 @@ function handleGameClick(e){
  if(action==='dungeon-page'){dungeonPage=Number(b.dataset.page)||0;paint();return;}
  if(action==='dungeon-collapse'){dungeonCollapsed=!dungeonCollapsed;paint();return;}
  if(action==='collect-drop')run(()=>window.gameHost.collectDrop(),res=>`拾取成功：${res.item.name} 已放入背包。`);
- if(action==='ultimate'){castUltimate();return;}
  if(action==='fuse-open'){detailOpen=false;selectedItem=null;fuseOpen=true;paint();return;}
  if(action==='fuse-modal-close'){autoFuse=false;fuseOpen=false;paint();return;}
  if(action==='fuse-result-close'){fuseResult=null;paint();return;}
- if(action==='start')run(()=>window.gameHost.startRun(id),res=>{startBattle(res);return '副本开始，奔跑遇敌中…';});
+ if(action==='start')run(()=>window.gameHost.startRun(id,{openBattle:true}),'副本开始，战斗已在悬浮窗中展开…');
  if(action==='cycle')run(()=>window.gameHost.setCycle(true,id),'已设为循环挑战副本，完成后自动继续。');
  if(action==='buy')run(()=>window.gameHost.buy(uid),res=>`购买成功：${res.item.name} 已放入背包。`);
  if(action==='buy-stack')run(()=>window.gameHost.buyStack(uid,Number(b.dataset.amount)),res=>`批量购买成功：${res.item.name} ×${res.item.count}。`);
@@ -599,10 +411,10 @@ for(const id of ['item-modal','fuse-modal','fuse-result-modal']){
  });
 }
 $('close').addEventListener('click',()=>window.gameHost.close());
-window.gameHost.onChange(next=>{state=next;const worn=wornUids();fusionSelection=fusionSelection.filter(uid=>state?.inventory?.some(i=>i.uid===uid&&!worn.has(uid))).slice(0,2);if(!fusionSelection.length)fusionGroup=null;if(selectedItem&&!state?.inventory?.some(i=>i.uid===selectedItem)){selectedItem=null;detailOpen=false;}if(next?.activeRun){if(battle?.id!==next.activeRun.id)startBattle(next);}else if(battle||battleStartingId)stopBattle();paint();});
+window.gameHost.onChange(next=>{state=next;const worn=wornUids();fusionSelection=fusionSelection.filter(uid=>state?.inventory?.some(i=>i.uid===uid&&!worn.has(uid))).slice(0,2);if(!fusionSelection.length)fusionGroup=null;if(selectedItem&&!state?.inventory?.some(i=>i.uid===selectedItem)){selectedItem=null;detailOpen=false;}paint();});
 window.gameHost.onEvent(value=>{
  if(value.type==='outfit-change'||value.type==='persona-change')refreshAppearance();
- if(value.type==='game:reward'){stopBattle();setNotice(value.say||'副本结算完成！');}
+ if(value.type==='game:reward')setNotice(value.say||'副本结算完成！');
  if(value.type==='game:level-up')setNotice(value.say||'等级提升了！');
 });
 function paintStats(st){
@@ -616,9 +428,7 @@ function paintStats(st){
 window.gameHost.onPetState(next=>{pendingPetState=next;paintStats(next);if(currentTab==='inventory')renderInventory();});
 window.gameHost.getPetState().then(next=>{pendingPetState=next;paintStats(next);if(currentTab==='inventory')renderInventory();}).catch(()=>{});
 refreshAppearance();
-window.gameHost.read().then(next=>{state=next;if(next?.activeRun)startBattle(next);paint();}).catch(()=>setNotice('读取冒险数据失败，请重新打开。'));
-window.__gamePanelQA=Object.assign(window.__gamePanelQA||{},{fillUltimate:()=>{if(battle){battle.charge=ULT_MAX;updateUlt();}},
- setAppearanceForQA:(persona,outfit)=>{applyAppearance({persona,outfit});battleFrames=null;if(battle){const src=$('battle-actor-img').src;paint();return src;}paint();return '';}});
+window.gameHost.read().then(next=>{state=next;paint();}).catch(()=>setNotice('读取冒险数据失败，请重新打开。'));
 const header=document.querySelector('header');let dragging=false;
 header.addEventListener('mousedown',e=>{
  if(e.button!==0||e.target.closest('button'))return;

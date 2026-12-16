@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('gameHost', {
   read: () => ipcRenderer.invoke('game:read'),
   getAppearance: () => ipcRenderer.invoke('game:appearance'),
-  startRun: id => ipcRenderer.invoke('game:start-run', id),
+  startRun: (id,opts) => ipcRenderer.invoke('game:start-run', id, opts),
   setCycle: (enabled,id) => ipcRenderer.invoke('game:set-cycle', enabled, id),
   getBattleFrames: () => ipcRenderer.invoke('game:battle-frames'),
   reportBossDefeated: () => ipcRenderer.invoke('game:boss-defeated'),
@@ -24,8 +24,11 @@ contextBridge.exposeInMainWorld('gameHost', {
   grantExp: n => ipcRenderer.invoke('game:qa-grant-exp', n),
   grantGold: n => ipcRenderer.invoke('game:qa-grant-gold', n),
   onChange: fn => ipcRenderer.on('game:changed', (_e, state) => fn(state)),
+  onBattleStart: fn => ipcRenderer.on('battle:start', (_e, state) => fn(state)),
+  onBattleEnd: fn => ipcRenderer.on('battle:end', () => fn()),
   onEvent: fn => ipcRenderer.on('voice:command', (_e, value) => {
-    if (typeof value?.type === 'string' && value.type.startsWith('game:')) fn(value);
+    const type = typeof value?.type === 'string' ? value.type : '';
+    if (type.startsWith('game:') || type === 'persona-change' || type === 'outfit-change') fn(value);
   }),
   getPetState: () => ipcRenderer.invoke('pet:state'),
   onPetState: fn => ipcRenderer.on('voice:command', (_e, value) => {
@@ -35,4 +38,8 @@ contextBridge.exposeInMainWorld('gameHost', {
   dragStart: (x,y) => ipcRenderer.send('panel:drag-start',x,y),
   dragMove: (x,y) => ipcRenderer.send('panel:drag-move',x,y),
   dragEnd: () => ipcRenderer.send('panel:drag-end'),
+  battleMinimize: () => ipcRenderer.send('battle:minimize'),
+  battleDragStart: (x,y) => ipcRenderer.send('panel:drag-start',x,y),
+  battleDragMove: (x,y) => ipcRenderer.send('panel:drag-move',x,y),
+  battleDragEnd: () => ipcRenderer.send('panel:drag-end'),
 });
